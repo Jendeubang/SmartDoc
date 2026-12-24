@@ -17,6 +17,8 @@ public class DocumentCreateDTO {
 
     private String content;
 
+    private String knowledgeBaseId;
+
     private String organizationId;
 
     private String departmentId;

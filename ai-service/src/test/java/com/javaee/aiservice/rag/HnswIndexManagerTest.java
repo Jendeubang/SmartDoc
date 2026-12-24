@@ -35,6 +35,31 @@ class HnswIndexManagerTest {
     }
 
     @Test
+    void exposesHigherSimilarityForCloserVectors() {
+        manager.upsert("doc-a", new float[]{1.0f, 0.0f}, metadata("org-a", "kb-a", "doc-a"));
+        manager.upsert("doc-b", new float[]{0.9f, 0.1f}, metadata("org-a", "kb-a", "doc-b"));
+        manager.upsert("doc-c", new float[]{0.0f, 1.0f}, metadata("org-a", "kb-a", "doc-c"));
+
+        List<Map<String, Object>> results = manager.search(
+                new float[]{1.0f, 0.0f}, 3, Map.of("knowledgeBaseId", "kb-a")).orElseThrow();
+
+        assertThat(results).extracting(item -> item.get("id"))
+                .containsExactly("doc-a", "doc-b", "doc-c");
+        float closestSimilarity = ((Number) results.get(0).get("similarity")).floatValue();
+        float secondSimilarity = ((Number) results.get(1).get("similarity")).floatValue();
+        float farthestSimilarity = ((Number) results.get(2).get("similarity")).floatValue();
+        double closestDistance = ((Number) results.get(0).get("distance")).doubleValue();
+        double secondDistance = ((Number) results.get(1).get("distance")).doubleValue();
+        assertThat(closestSimilarity).isEqualTo(1.0f);
+        assertThat(secondSimilarity).isBetween(0.99f, 1.0f);
+        assertThat(farthestSimilarity).isEqualTo(0.5f);
+        assertThat(secondSimilarity).isLessThan(closestSimilarity);
+        assertThat(closestDistance).isLessThan(secondDistance);
+        assertThat(results).allSatisfy(item ->
+                assertThat(item.get("vectorSimilarity")).isEqualTo(item.get("similarity")));
+    }
+
+    @Test
     void upsertReplacesOldVectorAndRemoveCleansIt() {
         manager.upsert("doc-a", new float[]{1.0f, 0.0f}, metadata("org-a", "kb-a", "doc-a"));
         manager.upsert("doc-a", new float[]{0.0f, 1.0f}, metadata("org-a", "kb-a", "doc-a"));

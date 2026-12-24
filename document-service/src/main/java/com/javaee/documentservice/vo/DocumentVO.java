@@ -25,6 +25,23 @@ public class DocumentVO {
 
     private Long userId;
 
+    private String knowledgeBaseId;
+
+    /** Governance fields are enriched for document detail/list consumers such as RAG. */
+    private String lifecycleStatus;
+
+    private Boolean retrievable;
+
+    private Boolean reviewRequired;
+
+    private String sensitivityLevel;
+
+    private String docNo;
+
+    private String docVersion;
+
+    private Long governanceOwnerUserId;
+
     private String organizationId;
 
     private String departmentId;

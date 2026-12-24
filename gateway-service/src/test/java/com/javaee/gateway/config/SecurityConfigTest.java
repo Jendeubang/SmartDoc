@@ -32,11 +32,6 @@ class SecurityConfigTest {
                 .expectStatus().value(status -> org.assertj.core.api.Assertions.assertThat(status)
                         .isNotEqualTo(HttpStatus.UNAUTHORIZED.value()));
 
-        webTestClient.get().uri("/api/public/shares/token/content")
-                .exchange()
-                .expectStatus().value(status -> org.assertj.core.api.Assertions.assertThat(status)
-                        .isNotEqualTo(HttpStatus.UNAUTHORIZED.value()));
-
         webTestClient.get().uri("/ws/agent/info")
                 .exchange()
                 .expectStatus().value(status -> org.assertj.core.api.Assertions.assertThat(status)

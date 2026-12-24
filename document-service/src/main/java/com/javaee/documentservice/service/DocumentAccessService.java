@@ -6,6 +6,7 @@ import com.javaee.common.config.security.InternalServiceTokenProvider;
 import com.javaee.documentservice.entity.Document;
 import com.javaee.documentservice.entity.DocumentAccess;
 import com.javaee.documentservice.mapper.DocumentAccessMapper;
+import com.javaee.documentservice.security.RequestUserContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -32,7 +33,7 @@ public class DocumentAccessService {
     private DocumentAccessMapper documentAccessMapper;
 
     @Autowired
-    private EnterprisePermissionService enterprisePermissionService;
+    private RequestUserContext requestUserContext;
 
     @Value("${user.service.url:http://localhost:8081}")
     private String userServiceUrl;
@@ -156,11 +157,10 @@ public class DocumentAccessService {
         }
     }
 
-    // 断言当前用户可评论/建议：所有者、企业成员或有效协作角色均可
+    // 断言当前用户可评论/建议：所有者、管理员或有效协作角色均可
     public void assertCanComment(Document document, Long userId) {
         if (isOwner(document, userId)) return;
-        if (document != null && document.getOrganizationId() != null
-                && enterprisePermissionService.canComment(document, userId)) return;
+        if (requestUserContext.isAdmin()) return;
         Long count = documentAccessMapper.selectCount(new QueryWrapper<DocumentAccess>()
                 .eq("document_id", document.getId())
                 .eq("user_id", userId)
@@ -175,7 +175,7 @@ public class DocumentAccessService {
                 && document.getUserId() != null && document.getUserId().equals(userId);
     }
 
-    // 核心权限判断：所有者直接放行，其次走企业权限，再查未过期的协作授权
+    // 核心权限判断：所有者、平台管理员或未过期的文档协作授权
     private boolean canAccess(Document document, Long userId, Set<String> allowedRoles) {
         if (document == null || userId == null) {
             return false;
@@ -183,9 +183,10 @@ public class DocumentAccessService {
         if (isOwner(document, userId)) {
             return true;
         }
-        if (document.getOrganizationId() != null && !document.getOrganizationId().isBlank()) {
-            if (allowedRoles.equals(READ_ROLES) && enterprisePermissionService.canRead(document, userId)) return true;
-            if (allowedRoles.equals(WRITE_ROLES) && enterprisePermissionService.canWrite(document, userId)) return true;
+        // A platform administrator may inspect and govern every document. Content
+        // immutability is enforced separately for published/in-review documents.
+        if (requestUserContext.isAdmin()) {
+            return true;
         }
         Long count = documentAccessMapper.selectCount(new QueryWrapper<DocumentAccess>()
                 .eq("document_id", document.getId())

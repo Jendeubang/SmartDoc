@@ -116,11 +116,14 @@ public class Reranker {
         CrossEncoderScores crossEncoderScores = needsCrossEncoder(effectiveStrategy)
                 ? computeCrossEncoderScores(query, candidates)
                 : new CrossEncoderScores(Collections.emptyList(), "none");
+        if (needsCrossEncoder(effectiveStrategy) && crossEncoderScores.scores.size() != candidates.size()) {
+            return preserveRetrievalOrder(candidates, topK, crossEncoderScores.provider);
+        }
 
         for (int i = 0; i < candidates.size(); i++) {
             Map<String, Object> candidate = candidates.get(i);
             String docId = asString(candidate.get("id"), String.valueOf(i));
-            float originalScore = asFloat(candidate.get("similarity"), 0.0f);
+            float originalScore = originalScore(candidate);
             String content = asString(candidate.get("content"), "");
 
             float rerankScore = 0.0f;
@@ -170,6 +173,33 @@ public class Reranker {
     }
 
     /**
+     * Keeps the upstream retrieval/BM25-fusion order when an external rerank model is disabled or unavailable.
+     * The previous local keyword heuristic is intentionally not used as a fallback because it can override
+     * semantic order without providing an independent cross-encoder signal.
+     */
+    private List<Map<String, Object>> preserveRetrievalOrder(List<Map<String, Object>> candidates,
+                                                              int topK, String provider) {
+        List<Map<String, Object>> results = new ArrayList<>();
+        int limit = Math.min(topK, candidates.size());
+        for (int i = 0; i < limit; i++) {
+            Map<String, Object> candidate = candidates.get(i);
+            float originalScore = originalScore(candidate);
+            Map<String, Object> finalResult = new HashMap<>(candidate);
+            finalResult.put("originalScore", originalScore);
+            finalResult.put("finalScore", originalScore);
+            finalResult.put("rerankProvider", provider);
+            results.add(finalResult);
+        }
+        log.info("外部重排不可用，保留召回顺序: provider={}, returned={}", provider, results.size());
+        return results;
+    }
+
+    private float originalScore(Map<String, Object> candidate) {
+        return asFloat(candidate.get("retrievalScore"),
+                asFloat(candidate.get("similarity"), 0.0f));
+    }
+
+    /**
      * 计算BM25分数（简化实现）
      */
     // BM25 关键词相关性打分，结果归一化到 [0,1]
@@ -211,10 +241,13 @@ public class Reranker {
         return Math.min(1.0f, score / queryTerms.length);
     }
 
-    // 调用 DashScope Rerank API 做交叉编码器精排；未启用或失败时降级到本地打分
+    // 调用 DashScope Rerank API 做交叉编码器精排；未启用或失败时返回空分数，由上层保留召回顺序
     private CrossEncoderScores computeCrossEncoderScores(String query, List<Map<String, Object>> candidates) {
-        if (!rerankEnabled || isBlank(apiKey) || isBlank(query)) {
-            return new CrossEncoderScores(computeLocalCrossEncoderScores(query, candidates), "local-fallback");
+        if (!rerankEnabled) {
+            return new CrossEncoderScores(Collections.emptyList(), "disabled");
+        }
+        if (isBlank(apiKey) || isBlank(query)) {
+            return new CrossEncoderScores(Collections.emptyList(), "unavailable");
         }
 
         try {
@@ -249,11 +282,11 @@ public class Reranker {
             return new CrossEncoderScores(parseDashScopeScores(response.body(), candidates.size()), rerankModel);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            log.warn("真实重排请求被中断，降级到本地重排: {}", e.getMessage());
+            log.warn("真实重排请求被中断，保留召回顺序: {}", e.getMessage());
         } catch (Exception e) {
-            log.warn("真实重排调用失败，降级到本地重排: {}", e.getMessage());
+            log.warn("真实重排调用失败，保留召回顺序: {}", e.getMessage());
         }
-        return new CrossEncoderScores(computeLocalCrossEncoderScores(query, candidates), "local-fallback");
+        return new CrossEncoderScores(Collections.emptyList(), "unavailable");
     }
 
     // 解析 DashScope 返回的相关性分数（relevance_score），按 index 回填到对应位置
@@ -284,51 +317,6 @@ public class Reranker {
             throw new IllegalStateException("DashScope rerank 返回没有有效分数");
         }
         return scores;
-    }
-
-    /**
-     * 本地兜底分数只用于外部 rerank 模型不可用时，避免检索链路失败。
-     */
-    private List<Float> computeLocalCrossEncoderScores(String query, List<Map<String, Object>> candidates) {
-        List<Float> scores = new ArrayList<>();
-        for (Map<String, Object> candidate : candidates) {
-            scores.add(computeLocalCrossEncoder(query, asString(candidate.get("content"), "")));
-        }
-        return scores;
-    }
-
-    // 本地兜底打分：关键词命中率叠加关键词出现在文档开头的位置权重
-    private float computeLocalCrossEncoder(String query, String document) {
-        if (query == null || document == null) {
-            return 0.0f;
-        }
-
-        String queryLower = query.toLowerCase();
-        String docLower = document.toLowerCase();
-
-        int matchCount = 0;
-        String[] queryTerms = tokenize(queryLower);
-        if (queryTerms.length == 0) {
-            return 0.0f;
-        }
-        
-        for (String term : queryTerms) {
-            if (docLower.contains(term)) {
-                matchCount++;
-            }
-        }
-
-        // 计算位置权重（关键词出现在文档开头权重更高）
-        float positionBonus = 0.0f;
-        for (String term : queryTerms) {
-            int idx = docLower.indexOf(term);
-            if (idx >= 0 && idx < docLower.length() / 3) {
-                positionBonus += 0.1f;
-            }
-        }
-
-        float baseScore = (float) matchCount / queryTerms.length;
-        return clamp(baseScore + positionBonus);
     }
 
     /**

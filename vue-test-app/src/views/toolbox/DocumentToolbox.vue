@@ -7,7 +7,7 @@
       </div>
       <div class="header-actions">
         <el-button plain @click="scrollToProductivity"><el-icon><Grid /></el-icon> 生产力中心</el-button><el-button plain @click="fetchDocuments"><el-icon><Refresh /></el-icon> 刷新文档</el-button>
-        <el-button type="primary" @click="router.push('/editor/chat-mode')"><el-icon><ChatDotRound /></el-icon> SmartDoc AI 对话</el-button>
+        <el-button type="primary" @click="router.push('/editor/chat-mode')"><el-icon><ChatDotRound /></el-icon> 企业知识库问答</el-button>
       </div>
     </header>
 
@@ -84,8 +84,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { docApi } from '../../api/document'
 import { aiApi } from '../../api/ai'
@@ -94,6 +94,7 @@ import AdvancedWorkspace from './AdvancedWorkspace.vue'
 import ToolTaskStatus from '../../components/toolbox/ToolTaskStatus.vue'
 
 const router = useRouter()
+const route = useRoute()
 const pageLoading = ref(false)
 const saving = ref(false)
 const running = ref(false)
@@ -510,7 +511,13 @@ async function runFileJob(toolType) {
 async function copyResult() { try { await navigator.clipboard.writeText(result.value); ElMessage.success('处理结果已复制') } catch (error) { ElMessage.warning('复制失败，请手动复制') } }
 function applyResult() { workingContent.value = result.value; resultCanApply.value = false; ElMessage.success('已应用到编辑区，确认后可保存为新版本') }
 
-onMounted(fetchDocuments)
+onMounted(async () => {
+  await fetchDocuments()
+  if (route.query.focus === 'knowledge') {
+    await nextTick()
+    window.setTimeout(scrollToProductivity, 250)
+  }
+})
 </script>
 
 <style scoped>

@@ -2520,7 +2520,17 @@ public class AgentExecutionService {
                     .append(" 文档ID=").append(result.getOrDefault("documentId", result.get("id")))
                     .append(" 标题=").append(result.getOrDefault("documentTitle", "未命名文档"))
                     .append(" 片段ID=").append(result.get("id")).append("\n")
-                    .append(result.getOrDefault("content", "")).append("\n\n");
+                    .append(result.getOrDefault("content", "")).append("\n");
+            Object contextChunks = result.get("contextChunks");
+            if (contextChunks instanceof List<?> chunks) {
+                for (Object chunk : chunks) {
+                    if (chunk instanceof Map<?, ?> context && context.get("content") != null) {
+                        builder.append("【相邻上下文，仅用于补充理解，不是检索来源】\n")
+                                .append(context.get("content")).append("\n");
+                    }
+                }
+            }
+            builder.append("\n");
         }
         return builder.toString();
     }

@@ -29,6 +29,8 @@ public class Document {
 
     private Long userId;
 
+    private String knowledgeBaseId;
+
     private String organizationId;
 
     private String departmentId;

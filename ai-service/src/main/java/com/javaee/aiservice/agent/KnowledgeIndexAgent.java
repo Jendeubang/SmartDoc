@@ -4,7 +4,7 @@ package com.javaee.aiservice.agent;
  * 【简历：知识索引管理 Agent】
  * 支持异步索引(indexDocumentAsync)、内容 Hash 去重、旧索引清理(deleteIndex)、
  * 失败任务重试(retryJob)、索引任务状态查询和索引质量评估。
- * 任务状态通过 Redis 持久化，支持系统重启后恢复。
+ * 任务状态通过 Redis 持久化；服务重启后，未完成任务会转为失败并支持手动重试。
  */
 
 import com.javaee.aiservice.rag.DocumentSegmenter;
@@ -15,6 +15,8 @@ import com.javaee.aiservice.agent.execution.event.AgentProgressEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -53,6 +55,7 @@ public class KnowledgeIndexAgent {
     private static final String JOB_KEY_PREFIX = "agent:knowledge:job:";
     private static final String JOB_ALL_ZSET = "agent:knowledge:jobs:all";
     private static final String JOB_USER_ZSET_PREFIX = "agent:knowledge:jobs:user:";
+    static final String INTERRUPTED_JOB_MESSAGE = "服务重启导致索引任务中断，请点击重试";
 
     @Autowired
     private KnowledgeBase knowledgeBase;
@@ -78,6 +81,51 @@ public class KnowledgeIndexAgent {
     @PreDestroy
     public void shutdown() {
         indexExecutor.shutdownNow();
+    }
+
+    /**
+     * 单实例部署下，启动时将上次进程遗留的进行中任务转为可重试的失败状态。
+     * 不自动续跑，避免重复写入向量；恢复后的任务复用现有 retryJob 流程。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverInterruptedJobsOnStartup() {
+        if (redisTemplate == null) {
+            return;
+        }
+        int recovered = recoverInterruptedJobs(listPersistedJobs(null, null));
+        if (recovered > 0) {
+            log.warn("检测到 {} 个中断的索引任务，已标记为失败并允许手动重试", recovered);
+        }
+    }
+
+    int recoverInterruptedJobs(List<Map<String, Object>> snapshots) {
+        if (snapshots == null || snapshots.isEmpty()) {
+            return 0;
+        }
+        int recovered = 0;
+        for (Map<String, Object> snapshot : snapshots) {
+            KnowledgeIndexStatus status;
+            try {
+                status = KnowledgeIndexStatus.valueOf(String.valueOf(snapshot.get("status")));
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            if (status != KnowledgeIndexStatus.PENDING
+                    && status != KnowledgeIndexStatus.PARSING
+                    && status != KnowledgeIndexStatus.EMBEDDING) {
+                continue;
+            }
+            KnowledgeIndexJob job = restoreJob(snapshot);
+            if (job == null) {
+                continue;
+            }
+            job.setStatus(KnowledgeIndexStatus.FAILED);
+            job.setErrorMessage(INTERRUPTED_JOB_MESSAGE);
+            jobs.put(job.getJobId(), job);
+            saveAndPublish(job, "knowledge_failed", INTERRUPTED_JOB_MESSAGE);
+            recovered++;
+        }
+        return recovered;
     }
 
     /**
@@ -293,7 +341,7 @@ public class KnowledgeIndexAgent {
         }
     }
 
-    // 将任务快照写入 Redis（字符串键 + 全量/按用户 ZSet），实现状态持久化与重启后恢复。
+    // 将任务快照写入 Redis（字符串键 + 全量/按用户 ZSet），供重启后查询和中断处理。
     private void persistJob(Map<String, Object> snapshot) {
         if (redisTemplate == null || snapshot == null || snapshot.get("jobId") == null) {
             return;
@@ -328,7 +376,7 @@ public class KnowledgeIndexAgent {
     }
 
     @SuppressWarnings("unchecked")
-    // 从 Redis 快照重建任务对象，用于系统重启后恢复任务状态。
+    // 从 Redis 快照重建任务对象，用于重启后查询任务或手动重试。
     private KnowledgeIndexJob restoreJob(Map<String, Object> snapshot) {
         if (snapshot == null || snapshot.isEmpty()) {
             return null;

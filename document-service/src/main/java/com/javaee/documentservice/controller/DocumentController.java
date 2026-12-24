@@ -19,8 +19,11 @@ import com.javaee.documentservice.entity.DocumentVersion;
 import com.javaee.documentservice.mapper.DocumentCategoryMapper;
 import com.javaee.documentservice.mapper.DocumentMapper;
 import com.javaee.documentservice.security.RequestUserContext;
+import com.javaee.documentservice.service.AuditService;
 import com.javaee.documentservice.service.DocumentAccessService;
+import com.javaee.documentservice.service.DocumentGovernanceService;
 import com.javaee.documentservice.service.DocumentService;
+import com.javaee.documentservice.service.KnowledgeBaseService;
 import com.javaee.documentservice.vo.DocumentVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,11 +59,24 @@ public class DocumentController {
     @Autowired
     private DocumentCategoryMapper documentCategoryMapper;
 
+    @Autowired
+    private KnowledgeBaseService knowledgeBaseService;
+
+    @Autowired
+    private DocumentGovernanceService governanceService;
+
+    @Autowired
+    private AuditService auditService;
+
     @GetMapping("/access/ids")
     @Operation(summary = "获取可访问文档ID", description = "供权限感知RAG等内部能力获取当前用户实时可访问的文档范围")
     public Result<List<String>> accessibleDocumentIds() {
         Long userId = requestUserContext.getRequiredUserId();
-        return Result.success(documentMapper.selectAccessibleByUserId(userId).stream().map(Document::getId).toList());
+        List<Document> accessible = requestUserContext.isAdmin()
+                ? documentMapper.selectByStatus("active")
+                : documentMapper.selectAccessibleByUserId(userId);
+        List<String> ids = accessible.stream().map(Document::getId).toList();
+        return Result.success(governanceService.filterRetrievableIds(ids));
     }
 
     @GetMapping("/access/catalog")
@@ -91,7 +107,14 @@ public class DocumentController {
     @Operation(summary = "创建文档", description = "创建新文档，自动保存初始版本")
     public Result<DocumentVO> create(@RequestBody DocumentCreateDTO dto) {
         Long userId = requestUserContext.getRequiredUserId();
+        if (dto.getKnowledgeBaseId() == null || dto.getKnowledgeBaseId().isBlank()) {
+            dto.setKnowledgeBaseId("default");
+        }
+        knowledgeBaseService.getAccessible(dto.getKnowledgeBaseId(), userId, requestUserContext.isAdmin());
         DocumentVO document = documentService.create(dto, userId);
+        governanceService.initializeDocument(document.getId());
+        auditService.log("DOCUMENT_CREATE", "document", document.getId(),
+                Map.of("title", String.valueOf(document.getTitle()), "knowledgeBaseId", dto.getKnowledgeBaseId()));
         return Result.success(document);
     }
 
@@ -127,6 +150,7 @@ public class DocumentController {
     public Result<Void> delete(@Parameter(description = "文档ID") @PathVariable String id) {
         Long userId = requestUserContext.getRequiredUserId();
         documentService.delete(id, userId);
+        auditService.log("DOCUMENT_DELETE", "document", id, null);
         return Result.success();
     }
 
@@ -304,6 +328,7 @@ public class DocumentController {
     public Result<DocumentVO> getById(@Parameter(description = "文档ID") @PathVariable String id) {
         Long userId = requestUserContext.getRequiredUserId();
         DocumentVO document = documentService.getById(id, userId);
+        governanceService.enrichDocument(document);
         return Result.success(document);
     }
 

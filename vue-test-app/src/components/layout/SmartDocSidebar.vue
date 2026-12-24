@@ -6,12 +6,16 @@
         <span class="brand-text">SmartDoc</span>
       </div>
       <nav class="nav-menu" aria-label="主导航">
-        <button type="button" class="nav-item" :class="{ active: active === 'workbench' }" @click="$emit('navigate', 'workbench')"><el-icon><Monitor /></el-icon><span>我的工作台</span></button>
-        <button type="button" class="nav-item" :class="{ active: active === 'library' }" @click="$emit('navigate', 'library')"><el-icon><FolderOpened /></el-icon><span>云端文档库</span></button>
-        <button type="button" class="nav-item ai-chat-nav" @click="$emit('navigate', 'ai')"><el-icon><ChatLineSquare /></el-icon><span>SmartDoc AI 对话</span></button>
-        <button type="button" class="nav-item toolbox-nav" @click="$emit('navigate', 'toolbox')"><el-icon><MagicStick /></el-icon><span>文档处理工具箱</span></button>
-        <button type="button" class="nav-item enterprise-nav" @click="$emit('navigate', 'enterprise')"><el-icon><OfficeBuilding /></el-icon><span>企业空间</span></button>
-        <button v-if="admin" type="button" class="nav-item aiops-nav" @click="$emit('navigate', 'aiops')"><el-icon><Cpu /></el-icon><span>AI Ops 运维中心</span></button>
+        <button type="button" class="nav-item new-chat-nav" :class="{ active: active === 'workbench' }" @click="$emit('navigate', 'workbench')"><el-icon><ChatDotRound /></el-icon><span>新对话</span></button>
+        <button type="button" class="nav-item" :class="{ active: active === 'knowledge' }" @click="$emit('navigate', 'knowledge')"><el-icon><FolderOpened /></el-icon><span>知识库</span></button>
+        <button type="button" class="nav-item" :class="{ active: active === 'governance' }" @click="$emit('navigate', 'governance')"><el-icon><Stamp /></el-icon><span>文档治理</span></button>
+        <button type="button" class="nav-item toolbox-nav" :class="{ active: active === 'toolbox' }" @click="$emit('navigate', 'toolbox')"><el-icon><MagicStick /></el-icon><span>文档工具箱</span></button>
+        <template v-if="admin">
+          <div class="nav-section-label">管理</div>
+          <button type="button" class="nav-item" :class="{ active: active === 'monitor' }" @click="$emit('navigate', 'monitor')"><el-icon><DataLine /></el-icon><span>系统监控</span></button>
+          <button type="button" class="nav-item" :class="{ active: active === 'audit' }" @click="$emit('navigate', 'audit')"><el-icon><DocumentChecked /></el-icon><span>日志审计</span></button>
+          <button type="button" class="nav-item" :class="{ active: active === 'routing' }" @click="$emit('navigate', 'routing')"><el-icon><Connection /></el-icon><span>混合部署路由</span></button>
+        </template>
       </nav>
     </div>
 
@@ -121,7 +125,7 @@ defineEmits(['navigate', 'user-command'])
   font-weight: 600;
   line-height: 18px;
   cursor: pointer;
-  transition: color .18s ease, background .18s ease, box-shadow .18s ease;
+  transition: color .18s ease, background .18s ease, box-shadow .18s ease, transform .18s cubic-bezier(.22, 1, .36, 1);
 }
 
 .nav-item > span {
@@ -135,6 +139,7 @@ defineEmits(['navigate', 'user-command'])
   flex: 0 0 auto;
   color: #68796d;
   font-size: 17px;
+  transition: color .18s ease, transform .2s cubic-bezier(.22, 1, .36, 1);
 }
 
 .nav-item:hover,
@@ -147,9 +152,39 @@ defineEmits(['navigate', 'user-command'])
   box-shadow: inset 3px 0 0 var(--smartdoc-primary);
 }
 
+.new-chat-nav {
+  margin-bottom: 12px;
+  border: 1px solid var(--smartdoc-border);
+  background: var(--smartdoc-surface);
+  color: var(--smartdoc-primary-active);
+}
+
+.nav-section-label {
+  margin: 16px 12px 8px;
+  color: var(--smartdoc-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+
 .nav-item:hover .el-icon,
 .nav-item.active .el-icon {
   color: var(--smartdoc-primary-active);
+}
+
+.nav-item.active .el-icon {
+  transform: scale(1.08);
+}
+
+.nav-item:active {
+  transform: translateX(2px) scale(.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-item,
+  .nav-item .el-icon {
+    transition-duration: .01ms;
+  }
 }
 
 .aside-bottom {

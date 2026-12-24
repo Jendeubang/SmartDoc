@@ -94,6 +94,38 @@ class KnowledgeIndexAgentTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void startupRecoveryMarksOnlyInFlightJobsAsRetryableFailures() {
+        KnowledgeIndexAgent agent = new KnowledgeIndexAgent();
+        ReflectionTestUtils.setField(agent, "knowledgeBase", mock(KnowledgeBase.class));
+        ReflectionTestUtils.setField(agent, "vectorStore", mock(VectorStore.class));
+
+        List<Map<String, Object>> snapshots = new java.util.ArrayList<>();
+        snapshots.add(snapshot("job-pending", "doc-pending", KnowledgeIndexStatus.PENDING));
+        snapshots.add(snapshot("job-parsing", "doc-parsing", KnowledgeIndexStatus.PARSING));
+        snapshots.add(snapshot("job-embedding", "doc-embedding", KnowledgeIndexStatus.EMBEDDING));
+        snapshots.add(snapshot("job-indexed", "doc-indexed", KnowledgeIndexStatus.INDEXED));
+        snapshots.add(snapshot("job-failed", "doc-failed", KnowledgeIndexStatus.FAILED));
+
+        int recovered = agent.recoverInterruptedJobs(snapshots);
+
+        assertThat(recovered).isEqualTo(3);
+        Map<String, KnowledgeIndexJob> jobs = (Map<String, KnowledgeIndexJob>)
+                ReflectionTestUtils.getField(agent, "jobs");
+        assertThat(jobs).containsOnlyKeys("job-pending", "job-parsing", "job-embedding");
+        assertThat(jobs.values()).allSatisfy(job -> {
+            assertThat(job.getStatus()).isEqualTo(KnowledgeIndexStatus.FAILED);
+            assertThat(job.getErrorMessage()).isEqualTo(KnowledgeIndexAgent.INTERRUPTED_JOB_MESSAGE);
+            assertThat(job.getProgress()).isEqualTo(40);
+        });
+
+        Map<String, Object> retried = agent.retryJob("job-embedding", "重启后重试的正文",
+                Map.of("userId", "user-1", "knowledgeBaseId", "default"));
+        assertThat(retried.get("status").toString()).isIn("PENDING", "PARSING", "EMBEDDING", "INDEXED");
+        assertThat(retried.get("errorMessage")).isNull();
+    }
+
+    @Test
     void runPipelineReusesIndexWhenContentHashUnchanged() {
         KnowledgeIndexAgent agent = new KnowledgeIndexAgent();
         KnowledgeBase knowledgeBase = mock(KnowledgeBase.class);
@@ -174,5 +206,15 @@ class KnowledgeIndexAgentTest {
         assertThat(agent.listJobs("user-1", "other-kb")).isEmpty();
         assertThat(agent.deleteJob("job-a")).isTrue();
         assertThat(agent.listJobs(null, null)).hasSize(1);
+    }
+
+    private Map<String, Object> snapshot(String jobId, String documentId, KnowledgeIndexStatus status) {
+        KnowledgeIndexJob job = new KnowledgeIndexJob(jobId, documentId, "user-1", "default");
+        job.setStatus(status);
+        job.setProgress(40);
+        if (status == KnowledgeIndexStatus.FAILED) {
+            job.setErrorMessage("原有失败原因");
+        }
+        return job.snapshot();
     }
 }

@@ -38,12 +38,14 @@ public class DocumentSchemaInitializer implements ApplicationRunner {
     );
 
     private final DataSource dataSource;
+    private final KnowledgeFeatureSchemaInitializer knowledgeFeatures;
 
     @Value("${document.schema.auto-migration.enabled:true}")
     private boolean enabled;
 
-    public DocumentSchemaInitializer(DataSource dataSource) {
+    public DocumentSchemaInitializer(DataSource dataSource, KnowledgeFeatureSchemaInitializer knowledgeFeatures) {
         this.dataSource = dataSource;
+        this.knowledgeFeatures = knowledgeFeatures;
     }
 
     @Override
@@ -54,6 +56,7 @@ public class DocumentSchemaInitializer implements ApplicationRunner {
         }
         try (Connection connection = dataSource.getConnection()) {
             migrate(connection);
+            knowledgeFeatures.init();
         } catch (SQLException e) {
             log.error("文档服务数据库结构自动修复失败", e);
             throw new IllegalStateException("文档服务数据库结构自动修复失败", e);

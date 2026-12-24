@@ -124,9 +124,16 @@ public class VectorStore {
             List<Map<String, Object>> mappedResults = new ArrayList<>();
             for (Document doc : results) {
                 Map<String, Object> item = new HashMap<>(doc.getMetadata());
+                Object rawDistance = doc.getMetadata().get("distance");
+                double distance = rawDistance instanceof Number number ? number.doubleValue() : Double.NaN;
+                float similarity = RetrievalScoreUtils.cosineDistanceToSimilarity(distance);
                 item.put("id", doc.getId());
                 item.put("content", doc.getContent());
-                item.put("similarity", doc.getMetadata().getOrDefault("distance", 0.0));
+                if (rawDistance instanceof Number) {
+                    item.put("distance", rawDistance);
+                }
+                item.put("vectorSimilarity", similarity);
+                item.put("similarity", similarity);
                 mappedResults.add(item);
             }
             log.info("搜索完成，找到{}个结果", mappedResults.size());

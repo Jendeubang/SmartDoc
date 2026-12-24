@@ -73,7 +73,9 @@ custom:
     prefix: Bearer 
   
   rate-limit:
-    enable: true
+    # Spring Cloud Gateway 4.1.5 writes rate-limit headers after commit on this stack,
+    # truncating successful JSON responses. Re-enable after upgrading gateway dependencies.
+    enable: false
     redis-key-prefix: gateway:rate-limit
     default-rate: 100
     default-burst: 200

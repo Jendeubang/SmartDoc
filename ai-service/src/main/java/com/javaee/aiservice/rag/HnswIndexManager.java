@@ -213,8 +213,11 @@ public class HnswIndexManager {
                 continue;
             }
             Map<String, Object> result = new LinkedHashMap<>(hit.item().metadata());
+            float similarity = RetrievalScoreUtils.cosineDistanceToSimilarity(hit.distance());
             result.put("id", hit.item().id());
-            result.put("similarity", hit.distance());
+            result.put("distance", hit.distance());
+            result.put("vectorSimilarity", similarity);
+            result.put("similarity", similarity);
             results.add(result);
             if (results.size() >= limit) {
                 break;

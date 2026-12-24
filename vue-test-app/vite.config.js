@@ -12,7 +12,6 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
           if (id.includes('element-plus') || id.includes('@element-plus')) return 'element-plus'
-          if (id.includes('@stomp') || id.includes('sockjs')) return 'realtime'
           if (id.includes('vue')) return 'vue-vendor'
           return 'vendor'
         }

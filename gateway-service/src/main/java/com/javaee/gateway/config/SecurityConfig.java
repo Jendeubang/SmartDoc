@@ -35,7 +35,7 @@ public class SecurityConfig {
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/api/users/register", "/api/users/login", "/api/users/refresh",
                                 "/api/users/password/forgot", "/api/users/password/reset",
-                                "/api/public/shares/**", "/actuator/health", "/ws/**").permitAll()
+                                "/actuator/health", "/ws/**").permitAll()
                         .anyExchange().authenticated())
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint((exchange, exception) -> {
                     exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);

@@ -17,6 +17,7 @@ import com.javaee.aiservice.rag.DocumentSegmenter;
 import com.javaee.aiservice.rag.KnowledgeBase;
 import com.javaee.aiservice.rag.PermissionAwareRagService;
 import com.javaee.aiservice.security.RequestUserContext;
+import com.javaee.aiservice.service.HybridRoutingService;
 import com.javaee.common.exception.BusinessException;
 import com.javaee.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
@@ -59,6 +60,9 @@ public class AgentController {
 
     @Autowired
     private DocumentServiceClient documentServiceClient;
+
+    @Autowired
+    private HybridRoutingService hybridRouting;
 
     @PostMapping("/execute")
     @Operation(summary = "执行统一Agent链路", description = "自动完成任务规划、工具调用、RAG检索、最终回答和对话记忆")
@@ -246,8 +250,16 @@ public class AgentController {
     private Map<String, Object> userMetadata(String documentId) {
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
         metadata.put("userId", requestUserContext.getRequiredUserId());
-        metadata.put("knowledgeBaseId", "default");
-        Object organizationId = documentServiceClient.getDocument(documentId).get("organizationId");
+        Map<String, Object> document = documentServiceClient.getDocument(documentId);
+        Object kbValue = document.get("knowledgeBaseId");
+        String kbId = kbValue == null || String.valueOf(kbValue).isBlank()
+                ? "default" : String.valueOf(kbValue);
+        metadata.put("knowledgeBaseId", kbId);
+        Object level = document.get("sensitivityLevel");
+        String sensitivity = hybridRouting.normalizeLevel(level == null ? "INTERNAL" : String.valueOf(level));
+        metadata.put("sensitivityLevel", sensitivity);
+        metadata.put("localOnly", hybridRouting.requiresLocal(sensitivity, hybridRouting.getConfig()));
+        Object organizationId = document.get("organizationId");
         if (organizationId != null && !String.valueOf(organizationId).isBlank()) metadata.put("organizationId", organizationId);
         return metadata;
     }

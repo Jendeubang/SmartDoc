@@ -91,6 +91,7 @@ public class KnowledgeBase {
             String contentKey = CONTENT_PREFIX + documentId;
 
             Map<String, Object> docMetadata = normalizeMetadata(metadata);
+            boolean localOnly = isLocalOnlyMetadata(docMetadata);
             docMetadata.put("strategy", strategyType.name());
             docMetadata.put("totalLength", content.length());
 
@@ -102,8 +103,8 @@ public class KnowledgeBase {
 
             if (segments.isEmpty()) {
                 log.warn("文档分段结果为空，直接存储完整文档");
-                // 使用文本内容存储，由 VectorStore 内部调用 EmbeddingModel 计算向量
-                vectorStore.store(documentId, content, docMetadata);
+                // 涉密知识库只保存正文与词法索引，不调用云端 Embedding。
+                if (!localOnly) vectorStore.store(documentId, content, docMetadata);
                 return;
             }
 
@@ -130,8 +131,8 @@ public class KnowledgeBase {
 
                 indexText(segmentContentKey, segmentId, segment.getContent(), segmentMetadata);
 
-                // 使用文本内容存储，由 VectorStore 内部调用 EmbeddingModel 计算向量
-                vectorStore.store(segmentId, segment.getContent(), segmentMetadata);
+                // 涉密知识库只保存正文与词法索引，不调用云端 Embedding。
+                if (!localOnly) vectorStore.store(segmentId, segment.getContent(), segmentMetadata);
             }
 
             redisTemplate.opsForValue().set(DOC_SEGMENTS_PREFIX + documentId, segmentIds);
@@ -300,6 +301,22 @@ public class KnowledgeBase {
         }
     }
 
+    /**
+     * Local-only lexical retrieval used for SENSITIVE/RESTRICTED knowledge bases.
+     * It never calls VectorStore, EmbeddingModel or the cloud rerank service.
+     */
+    public List<Map<String, Object>> bm25OnlySearch(String query, int topK,
+                                                    Map<String, Object> filters) {
+        List<Map<String, Object>> results = hydrateResults(bm25Search(query, Math.max(10, topK * 3), filters));
+        if (results.size() > topK) results = new ArrayList<>(results.subList(0, topK));
+        return bridgeContext(results);
+    }
+
+    private boolean isLocalOnlyMetadata(Map<String, Object> metadata) {
+        Object value = metadata == null ? null : metadata.get("localOnly");
+        return Boolean.TRUE.equals(value) || "true".equalsIgnoreCase(String.valueOf(value));
+    }
+
     public List<Map<String, Object>> hybridSearch(String query, int topK) {
         return hybridSearch(query, topK, DocumentSegmenter.StrategyType.CHAPTER);
     }
@@ -309,7 +326,7 @@ public class KnowledgeBase {
         return hybridSearch(query, topK, strategyType, Collections.emptyMap());
     }
 
-    // 混合检索：向量 + BM25 双路召回，去重合并取 topK，再贯通上下文
+    // 混合检索：向量 + BM25 双路召回，带权 RRF 融合取 topK，再附带相邻上下文
     public List<Map<String, Object>> hybridSearch(String query, int topK,
                                                    DocumentSegmenter.StrategyType strategyType,
                                                    Map<String, Object> filters) {
@@ -342,48 +359,35 @@ public class KnowledgeBase {
                 bm25Results = bm25Search(query, topK * 5, filters);
             }
 
-            Set<String> seenIds = new HashSet<>();
-            List<Map<String, Object>> combinedResults = new ArrayList<>();
-
-            for (Map<String, Object> result : vectorResults) {
-                String id = (String) result.get("id");
-                if (!seenIds.contains(id)) {
-                    seenIds.add(id);
-                    Map<String, Object> mutable = new HashMap<>(result);
-                    String content = getSegmentContent(id);
-                    if (content == null) {
-                        content = getDocumentContent(id);
-                    }
-                    if (content != null) {
-                        mutable.put("content", content);
-                    }
-                    mutable.put("source", "vector");
-                    combinedResults.add(mutable);
-                }
-            }
-
-            for (Map<String, Object> result : bm25Results) {
-                String id = (String) result.get("id");
-                if (!seenIds.contains(id)) {
-                    seenIds.add(id);
-                    Map<String, Object> mutable = new HashMap<>(result);
-                    String content = getSegmentContent(id);
-                    if (content == null) {
-                        content = getDocumentContent(id);
-                    }
-                    mutable.put("content", content);
-                    mutable.put("source", "bm25");
-                    combinedResults.add(mutable);
-                }
-            }
-
-            List<Map<String, Object>> finalResults = combinedResults.subList(0, Math.min(topK, combinedResults.size()));
+            // 融合前只补齐正文，不丢失 documentId 等元数据；下游权限过滤依赖这些字段。
+            List<Map<String, Object>> finalResults = RrfFusion.fuse(
+                    hydrateResults(vectorResults), hydrateResults(bm25Results), topK);
             return includeContext ? bridgeContext(finalResults) : finalResults;
 
         } catch (Exception e) {
             log.error("混合检索失败", e);
             throw new RuntimeException("混合检索失败: " + e.getMessage(), e);
         }
+    }
+
+    private List<Map<String, Object>> hydrateResults(List<Map<String, Object>> results) {
+        List<Map<String, Object>> hydrated = new ArrayList<>();
+        for (Map<String, Object> result : results) {
+            Map<String, Object> copy = new HashMap<>(result);
+            Object rawId = result.get("id");
+            if (rawId != null) {
+                String id = rawId.toString();
+                String content = getSegmentContent(id);
+                if (content == null) {
+                    content = getDocumentContent(id);
+                }
+                if (content != null) {
+                    copy.put("content", content);
+                }
+            }
+            hydrated.add(copy);
+        }
+        return hydrated;
     }
 
     public List<Map<String, Object>> hybridSearchWithRerank(String query, int topK,
@@ -442,13 +446,17 @@ public class KnowledgeBase {
             }
             float score = computeBM25(query, indexed.terms());
             if (score > 0) {
-                results.add(Map.of("id", indexed.id(), "similarity", score));
+                Map<String, Object> candidate = new LinkedHashMap<>(indexed.metadata());
+                candidate.put("id", indexed.id());
+                candidate.put("bm25Score", score);
+                candidate.put("similarity", score);
+                results.add(candidate);
             }
         }
 
         results.sort((a, b) -> Float.compare(
-            ((Number) b.get("similarity")).floatValue(),
-            ((Number) a.get("similarity")).floatValue()
+            ((Number) b.get("bm25Score")).floatValue(),
+            ((Number) a.get("bm25Score")).floatValue()
         ));
 
         return results.subList(0, Math.min(topK, results.size()));
@@ -464,9 +472,13 @@ public class KnowledgeBase {
         if (content == null || content.isBlank()) {
             return;
         }
+        List<String> terms = ChineseTextTokenizer.tokenize(content);
+        if (terms.isEmpty()) {
+            return;
+        }
         bm25Index.put(redisKey, new IndexedText(
                 id,
-                content.toLowerCase(Locale.ROOT).split("\\s+"),
+                terms.toArray(String[]::new),
                 metadata == null ? Collections.emptyMap() : new HashMap<>(metadata)));
     }
 
@@ -479,24 +491,16 @@ public class KnowledgeBase {
         indexText(redisKey, id, rawContent.toString(), metadata);
     }
 
-    // 简化 BM25 打分：统计查询词与文档词的词频贡献
-    private float computeBM25(String query, String document) {
-        if (query == null || document == null) {
-            return 0.0f;
-        }
-
-        return computeBM25(query, document.toLowerCase(Locale.ROOT).split("\\s+"));
-    }
-
+    // 简化 BM25 打分：查询和文档使用同一套中文二元组/英文词分词
     private float computeBM25(String query, String[] docTerms) {
         if (query == null || docTerms == null) {
             return 0.0f;
         }
 
-        String[] queryTerms = query.toLowerCase(Locale.ROOT).split("\\s+");
+        List<String> queryTerms = ChineseTextTokenizer.tokenize(query);
 
         int docLength = docTerms.length;
-        if (docLength == 0) {
+        if (docLength == 0 || queryTerms.isEmpty()) {
             return 0.0f;
         }
 
@@ -506,7 +510,7 @@ public class KnowledgeBase {
 
             int termFreq = 0;
             for (String docTerm : docTerms) {
-                if (docTerm.contains(term) || term.contains(docTerm)) {
+                if (docTerm.equals(term)) {
                     termFreq++;
                 }
             }
@@ -518,7 +522,7 @@ public class KnowledgeBase {
             }
         }
 
-        return score / queryTerms.length;
+        return score / queryTerms.size();
     }
 
     // 扫描并返回知识库中所有文档 ID
@@ -624,59 +628,29 @@ public class KnowledgeBase {
     }
 
     /**
-     * 上下文贯通：为每个匹配到的分块拉取其前后相邻分块
-     * 默认前后各拉 1 个相邻分块，形成连贯的上下文窗口
+     * 为命中分块附带前后相邻分块，但不把它们作为新的检索命中项。
+     * 顶层结果数量始终保持 topK，下游的来源统计和页面来源卡片只读取顶层结果。
      */
     private List<Map<String, Object>> bridgeContext(List<Map<String, Object>> results) {
         if (results == null || results.isEmpty()) {
             return results;
         }
 
-        int bridgeWindow = 1; // 前后各拉 1 个相邻分块
-        Set<String> addedIds = new HashSet<>();
-        List<Map<String, Object>> bridged = new ArrayList<>();
-
+        List<Map<String, Object>> bridged = new ArrayList<>(results.size());
         for (Map<String, Object> result : results) {
-            String id = (String) result.get("id");
-            if (id != null) {
-                addedIds.add(id);
+            Map<String, Object> enriched = new LinkedHashMap<>(result);
+            List<Map<String, Object>> contextChunks = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            if (result.get("id") != null) {
+                seen.add(result.get("id").toString());
             }
-            bridged.add(result);
-        }
-
-        // 收集所有需要展开的相邻分块
-        List<Map<String, Object>> neighborsToAdd = new ArrayList<>();
-        for (Map<String, Object> result : results) {
-            for (int offset = 1; offset <= bridgeWindow; offset++) {
-                // 前向相邻
-                String prevKey = "prevChunkId";
-                addNeighbor(result, prevKey, addedIds, neighborsToAdd, offset == 1);
-                // 后向相邻需要从已加入的邻居中继续展开
+            addContextChunk(contextChunks, result, "prevChunkId", seen);
+            addContextChunk(contextChunks, result, "nextChunkId", seen);
+            if (!contextChunks.isEmpty()) {
+                enriched.put("contextChunks", contextChunks);
             }
+            bridged.add(enriched);
         }
-
-        // 后向相邻 — 从第一个匹配结果向后展开
-        for (Map<String, Object> result : results) {
-            String nextId = getChunkMetadata((String) result.get("id"), "nextChunkId");
-            int steps = 0;
-            while (nextId != null && steps < bridgeWindow) {
-                if (addedIds.add(nextId)) {
-                    String content = getSegmentContent(nextId);
-                    if (content != null) {
-                        Map<String, Object> neighbor = new HashMap<>();
-                        neighbor.put("id", nextId);
-                        neighbor.put("content", content);
-                        neighbor.put("source", "bridged");
-                        neighbor.put("similarity", 0.0);
-                        neighborsToAdd.add(neighbor);
-                    }
-                }
-                nextId = getChunkMetadata(nextId, "nextChunkId");
-                steps++;
-            }
-        }
-
-        bridged.addAll(neighborsToAdd);
         return bridged;
     }
 
@@ -691,21 +665,32 @@ public class KnowledgeBase {
         }
     }
 
-    /** 拉取指定分块的前一个相邻分块 */
-    private void addNeighbor(Map<String, Object> result, String field,
-                             Set<String> addedIds, List<Map<String, Object>> out, boolean isFirstLevel) {
-        String chunkId = getChunkMetadata((String) result.get("id"), field);
-        if (chunkId != null && addedIds.add(chunkId)) {
-            String content = getSegmentContent(chunkId);
-            if (content != null) {
-                Map<String, Object> neighbor = new HashMap<>();
-                neighbor.put("id", chunkId);
-                neighbor.put("content", content);
-                neighbor.put("source", "bridged");
-                neighbor.put("similarity", 0.0);
-                out.add(neighbor);
-            }
+    /** 拉取指定分块的相邻分段，作为仅用于理解上下文的附属数据。 */
+    private void addContextChunk(List<Map<String, Object>> contextChunks,
+                                 Map<String, Object> matched, String field, Set<String> seen) {
+        Object rawId = matched.get("id");
+        if (rawId == null) {
+            return;
         }
+        String chunkId = getChunkMetadata(rawId.toString(), field);
+        if (chunkId == null || chunkId.isBlank() || !seen.add(chunkId)) {
+            return;
+        }
+        String content = getSegmentContent(chunkId);
+        if (content == null) {
+            return;
+        }
+        Map<String, Object> neighbor = new LinkedHashMap<>(matched);
+        neighbor.remove("contextChunks");
+        for (String fieldName : List.of("similarity", "vectorSimilarity", "bm25Score", "retrievalScore",
+                "rerankScore", "finalScore", "originalScore", "vectorRank", "bm25Rank")) {
+            neighbor.remove(fieldName);
+        }
+        neighbor.put("id", chunkId);
+        neighbor.put("content", content);
+        neighbor.put("source", "context");
+        neighbor.put("isContextOnly", true);
+        contextChunks.add(neighbor);
     }
 
     // 归一化元数据：补全默认的 userId/knowledgeBaseId，用于多用户知识库隔离

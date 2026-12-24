@@ -94,19 +94,4 @@ class AuthGlobalFilterTest {
         assertThat(headers.getFirst("X-Internal-Service-Token")).isEqualTo("internal-service-secret");
     }
 
-    @Test
-    void wildcardPublicShareRouteIsAllowedAndSanitized() {
-        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/public/shares/token-1/content")
-                .header("X-Role", "ADMIN"));
-        AtomicReference<Boolean> invoked = new AtomicReference<>(false);
-
-        filter.filter(exchange, value -> {
-            invoked.set(true);
-            assertThat(value.getRequest().getHeaders().getFirst("X-Role")).isNull();
-            return Mono.empty();
-        }).block();
-
-        assertThat(invoked.get()).isTrue();
-        assertThat(exchange.getResponse().getStatusCode()).isNull();
-    }
 }

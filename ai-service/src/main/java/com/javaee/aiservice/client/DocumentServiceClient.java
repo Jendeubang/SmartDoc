@@ -28,7 +28,10 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class DocumentServiceClient {
 
-    private static final long ACCESS_IDS_CACHE_TTL_MILLIS = Duration.ofSeconds(5).toMillis();
+    // Keep the authorization cache short so a newly published document becomes
+    // retrievable almost immediately (the previous 5s window made just-approved
+    // documents look like "no results" in the very next question).
+    private static final long ACCESS_IDS_CACHE_TTL_MILLIS = Duration.ofSeconds(1).toMillis();
     private final ConcurrentHashMap<String, AccessIdsCacheEntry> accessIdsCache = new ConcurrentHashMap<>();
 
     private final RestTemplate restTemplate = new RestTemplate();
@@ -64,6 +67,21 @@ public class DocumentServiceClient {
                 new ParameterizedTypeReference<>() {}
         );
         return extractData(response);
+    }
+
+    /**
+     * Reads knowledge base metadata (including sensitivity) through document-service,
+     * so the AI service never keeps a second copy of its access-control data.
+     */
+    public Map<String, Object> getKnowledgeBase(String knowledgeBaseId) {
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl() + "/api/knowledge-bases/" + UriUtils.encodePathSegment(knowledgeBaseId, StandardCharsets.UTF_8),
+                    HttpMethod.GET, new HttpEntity<>(headers()), new ParameterizedTypeReference<Map<String, Object>>() {});
+            return extractData(response);
+        } catch (org.springframework.web.client.RestClientResponseException e) {
+            throw new SecurityException("无法访问知识库或知识库不存在");
+        }
     }
 
     public void deleteDocument(String documentId) {

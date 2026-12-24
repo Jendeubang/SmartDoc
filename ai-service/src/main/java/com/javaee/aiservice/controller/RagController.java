@@ -13,6 +13,7 @@ import com.javaee.aiservice.rag.PermissionAwareRagService;
 import com.javaee.aiservice.rag.Reranker;
 import com.javaee.aiservice.rag.VectorStore;
 import com.javaee.aiservice.security.RequestUserContext;
+import com.javaee.aiservice.service.HybridRoutingService;
 import com.javaee.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,6 +57,9 @@ public class RagController {
 
     @Autowired
     private DocumentServiceClient documentServiceClient;
+
+    @Autowired
+    private HybridRoutingService hybridRouting;
 
     /**
      * 文档索引
@@ -303,8 +307,16 @@ public class RagController {
     private Map<String, Object> userMetadata(String documentId, String knowledgeBaseId) {
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
         metadata.put("userId", requestUserContext.getRequiredUserId());
-        metadata.put("knowledgeBaseId", permissionAwareRag.normalizeKnowledgeBaseId(knowledgeBaseId));
-        Object organizationId = documentServiceClient.getDocument(documentId).get("organizationId");
+        Map<String, Object> document = documentServiceClient.getDocument(documentId);
+        Object kbValue = document.get("knowledgeBaseId");
+        String actualKb = kbValue == null || String.valueOf(kbValue).isBlank()
+                ? permissionAwareRag.normalizeKnowledgeBaseId(knowledgeBaseId) : String.valueOf(kbValue);
+        metadata.put("knowledgeBaseId", actualKb);
+        String sensitivity = hybridRouting.normalizeLevel(document.get("sensitivityLevel") == null
+                ? "INTERNAL" : String.valueOf(document.get("sensitivityLevel")));
+        metadata.put("sensitivityLevel", sensitivity);
+        metadata.put("localOnly", hybridRouting.requiresLocal(sensitivity, hybridRouting.getConfig()));
+        Object organizationId = document.get("organizationId");
         if (organizationId != null && !String.valueOf(organizationId).isBlank()) metadata.put("organizationId", organizationId);
         return metadata;
     }

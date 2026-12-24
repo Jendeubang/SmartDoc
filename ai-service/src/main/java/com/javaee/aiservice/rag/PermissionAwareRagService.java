@@ -69,6 +69,17 @@ public class PermissionAwareRagService {
     }
 
     /**
+     * Local-only retrieval for sensitive knowledge bases. The path deliberately
+     * avoids VectorStore (and therefore cloud embedding) and the cloud reranker.
+     */
+    public List<Map<String, Object>> localHybridSearch(String query, int topK, String knowledgeBaseId) {
+        Set<String> allowed = accessibleDocumentIds();
+        if (allowed.isEmpty()) return List.of();
+        return restrict(knowledgeBase.bm25OnlySearch(query, candidateSize(topK),
+                authorizedFilter(knowledgeBaseId, allowed)), topK, allowed);
+    }
+
+    /**
      * Cross-document retrieval keeps the highest-ranked hit from each authorized document first,
      * then fills remaining slots by score. This prevents one long document from occupying every hit.
      */

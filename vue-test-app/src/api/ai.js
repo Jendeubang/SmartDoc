@@ -107,7 +107,7 @@ export const aiApi = {
     removeIndexedDocument: (documentId) => request.delete(`/ai/rag/document/${documentId}`),
     getIndexMetadata: (documentId) => request.get(`/ai/rag/document/${documentId}/metadata`),
     // 获取统计信息
-    getRagStatistics: () => request.get('/ai/rag/statistics'),
+    getRagStatistics: (config = {}) => request.get('/ai/rag/statistics', config),
 
     /**
      * RAG 问答

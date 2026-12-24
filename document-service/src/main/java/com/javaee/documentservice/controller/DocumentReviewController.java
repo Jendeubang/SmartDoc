@@ -11,9 +11,9 @@ import com.javaee.documentservice.mapper.DocumentMapper;
 import com.javaee.documentservice.mapper.DocumentSuggestionMapper;
 import com.javaee.documentservice.mapper.DocumentVersionMapper;
 import com.javaee.documentservice.security.RequestUserContext;
+import com.javaee.documentservice.service.AuditService;
 import com.javaee.documentservice.service.DocumentAccessService;
 import com.javaee.documentservice.service.DocumentService;
-import com.javaee.documentservice.service.EnterpriseAuditService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +21,6 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 // 文档审阅/建议模式接口：提供修订建议的提交、列表、处理以及版本差异对比。
-// 对应简历第 6 条「企业空间与在线协同」中的建议模式与版本差异。
 @RestController
 @RequestMapping("/api/documents/{documentId}")
 public class DocumentReviewController {
@@ -31,12 +30,12 @@ public class DocumentReviewController {
     private final DocumentAccessService access;
     private final DocumentService documentService;
     private final RequestUserContext users;
-    private final EnterpriseAuditService audit;
+    private final AuditService audit;
 
     public DocumentReviewController(DocumentMapper documents, DocumentVersionMapper versions,
                                     DocumentSuggestionMapper suggestions, DocumentAccessService access,
                                     DocumentService documentService, RequestUserContext users,
-                                    EnterpriseAuditService audit) {
+                                    AuditService audit) {
         this.documents = documents; this.versions = versions; this.suggestions = suggestions;
         this.access = access; this.documentService = documentService; this.users = users; this.audit = audit;
     }
@@ -53,7 +52,7 @@ public class DocumentReviewController {
         item.setSuggestedText(suggested); item.setReason(text(body.get("reason"))); item.setStatus("pending");
         item.setStartOffset(integer(body.get("startOffset"))); item.setEndOffset(integer(body.get("endOffset")));
         item.setCreateTime(LocalDateTime.now()); suggestions.insert(item);
-        audit.record(document.getOrganizationId(), userId, "SUGGESTION_CREATE", "suggestion", item.getId(), documentId);
+        audit.log("SUGGESTION_CREATE", "suggestion", item.getId(), Map.of("documentId", documentId));
         return Result.success(item);
     }
 
@@ -89,7 +88,8 @@ public class DocumentReviewController {
         suggestion.setStatus(decision); suggestion.setReviewedBy(userId);
         suggestion.setReviewComment(text(body.get("comment"))); suggestion.setReviewTime(LocalDateTime.now());
         suggestions.updateById(suggestion);
-        audit.record(document.getOrganizationId(), userId, "SUGGESTION_DECISION", "suggestion", suggestionId, decision);
+        audit.log("SUGGESTION_DECISION", "suggestion", suggestionId,
+                Map.of("documentId", documentId, "decision", decision));
         return Result.success();
     }
 

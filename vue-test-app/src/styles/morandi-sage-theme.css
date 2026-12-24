@@ -290,7 +290,6 @@ html[data-smartdoc-theme="sage"] .global-ai-drawer .agent-file-card:hover {
 html[data-smartdoc-theme="sage"] .toolbox-page,
 html[data-smartdoc-theme="sage"] .quiz-page,
 html[data-smartdoc-theme="sage"] .profile-page,
-html[data-smartdoc-theme="sage"] .enterprise-page,
 html[data-smartdoc-theme="sage"] .agent-workbench,
 html[data-smartdoc-theme="sage"] .aiops-container {
   background: var(--sd-page) !important;
@@ -299,7 +298,6 @@ html[data-smartdoc-theme="sage"] .aiops-container {
 
 html[data-smartdoc-theme="sage"] .toolbox-page .title-mark,
 html[data-smartdoc-theme="sage"] .quiz-page .title-mark,
-html[data-smartdoc-theme="sage"] .enterprise-page .brand-icon,
 html[data-smartdoc-theme="sage"] .profile-page .profile-avatar {
   background: var(--sd-primary) !important;
   color: #fff !important;
@@ -364,47 +362,6 @@ html[data-smartdoc-theme="sage"] .toolbox-page .knowledge-status,
 html[data-smartdoc-theme="sage"] .toolbox-page .capability-note {
   border-color: var(--sd-border) !important;
   background: var(--sd-primary-subtle) !important;
-}
-
-/* 企业空间 */
-html[data-smartdoc-theme="sage"] .enterprise-page .enterprise-sidebar {
-  border-right-color: var(--sd-border) !important;
-  background: #e9eee9 !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .org-item.active,
-html[data-smartdoc-theme="sage"] .enterprise-page .enterprise-tabs,
-html[data-smartdoc-theme="sage"] .enterprise-page .metric-card,
-html[data-smartdoc-theme="sage"] .enterprise-page .analytics-card,
-html[data-smartdoc-theme="sage"] .enterprise-page .split-panels .content-panel {
-  border-color: var(--sd-border) !important;
-  background: var(--sd-surface) !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .metric-card.accent,
-html[data-smartdoc-theme="sage"] .enterprise-page .folder-card.selected,
-html[data-smartdoc-theme="sage"] .enterprise-page .analytics-summary > div,
-html[data-smartdoc-theme="sage"] .enterprise-page .table-head {
-  border-color: var(--sd-border-strong) !important;
-  background: var(--sd-primary-lighter) !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .folder-card > .el-icon,
-html[data-smartdoc-theme="sage"] .enterprise-page .document-link,
-html[data-smartdoc-theme="sage"] .enterprise-page .notification-item.unread .notice-dot {
-  color: var(--sd-primary-active) !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .notification-item.unread .notice-dot,
-html[data-smartdoc-theme="sage"] .enterprise-page .bar-row i,
-html[data-smartdoc-theme="sage"] .enterprise-page .document-bar,
-html[data-smartdoc-theme="sage"] .enterprise-page .doc-dot {
-  background: var(--sd-primary) !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .activity-bar,
-html[data-smartdoc-theme="sage"] .enterprise-page .activity-dot {
-  background: var(--sd-accent) !important;
 }
 
 /* 练题 */
@@ -696,42 +653,13 @@ html[data-smartdoc-theme="sage"] .global-ai-drawer .agent-file-card > .el-icon {
   color: var(--sd-primary-active) !important;
 }
 
-/* 工具箱、企业空间、练题和 Agent 工作台的悬停状态。 */
+/* 工具箱、练题和 Agent 工作台的悬停状态。 */
 html[data-smartdoc-theme="sage"] .toolbox-page .back-link,
 html[data-smartdoc-theme="sage"] .toolbox-page .back-link:hover,
 html[data-smartdoc-theme="sage"] .toolbox-page .advanced-card .card-title > .el-icon,
 html[data-smartdoc-theme="sage"] .toolbox-page .quiz-progress strong,
 html[data-smartdoc-theme="sage"] .toolbox-page .language-arrow {
   color: var(--sd-primary-active) !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .back-workbench,
-html[data-smartdoc-theme="sage"] .enterprise-page .create-org,
-html[data-smartdoc-theme="sage"] .enterprise-page .org-item {
-  color: #4d5951 !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .back-workbench:hover,
-html[data-smartdoc-theme="sage"] .enterprise-page .create-org:hover,
-html[data-smartdoc-theme="sage"] .enterprise-page .org-item:hover {
-  color: var(--sd-primary-active) !important;
-  border-color: var(--sd-primary) !important;
-  background: var(--sd-primary-lighter) !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .enterprise-main::-webkit-scrollbar-thumb {
-  background: #b8c5bb !important;
-  background-clip: padding-box !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .enterprise-main::-webkit-scrollbar-thumb:hover {
-  background: var(--sd-primary) !important;
-  background-clip: padding-box !important;
-}
-
-html[data-smartdoc-theme="sage"] .enterprise-page .top-user em,
-html[data-smartdoc-theme="sage"] .enterprise-page .bar-row > div {
-  background: var(--sd-primary-soft) !important;
 }
 
 html[data-smartdoc-theme="sage"] .quiz-page .back-link,

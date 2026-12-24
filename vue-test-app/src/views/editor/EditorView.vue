@@ -413,16 +413,17 @@
   </div>
 
   <!-- RAG 高级分段管理抽屉 -->
-  <el-drawer v-model="ragDrawerVisible" title="🧠 RAG 知识切片管理" size="400px">
+  <el-drawer v-model="ragDrawerVisible" title="企业知识库索引" size="400px">
     <!-- 重新索引操作区 -->
     <div style="margin-bottom: 20px;">
-      <h4 style="margin-bottom: 10px;">重新构建向量索引</h4>
+      <h4 style="margin-bottom: 10px;">提交索引任务</h4>
       <div style="display: flex; gap: 10px;">
         <el-select v-model="selectedStrategy" size="small" style="flex: 1;">
           <el-option v-for="(name, key) in strategyMap" :key="key" :label="name" :value="key" />
         </el-select>
-        <el-button type="primary" size="small" :loading="indexing" @click="doIndexDocument">执行分段</el-button>
+        <el-button type="primary" size="small" :loading="indexing" @click="doIndexDocument">提交索引任务</el-button>
       </div>
+      <p style="margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: #8a7f91;">任务异步执行，提交后请到“知识库索引”查看进度；完成后重新打开本窗口可刷新分段。</p>
     </div>
 
     <el-divider />
@@ -1585,25 +1586,17 @@ const openRagSettings = async () => {
 // 执行高级索引
 const doIndexDocument = async () => {
   // 获取 A4 纸里最新的纯文本内容
-  const content = document.querySelector('.paper').innerText || '无内容'
+  const content = document.querySelector('.paper')?.innerText?.trim() || ''
   if (content.length < 10) return ElMessage.warning('文档内容过少，无法分段')
 
   indexing.value = true
   try {
     // 提交给后端的 /index/segment 接口
     await aiApi.indexWithSegment(docId, content, selectedStrategy.value)
-    ElMessage.success('向量化重构完成！')
-
-    // 重新拉取展示分段结果
-    const segRes = await aiApi.getDocumentSegments(docId)
-    segments.value = segRes.data || []
+    segments.value = []
+    ElMessage.success('索引任务已提交，请在知识库索引中查看进度')
   } catch (e) {
-    ElMessage.error('分段策略执行失败')
-    // Mock 演示效果
-    segments.value = [
-      { content: content.substring(0, 500) + '...' },
-      { content: content.substring(500, 1000) + '...' }
-    ]
+    ElMessage.error(e?.userMessage || e?.message || '索引任务提交失败，请稍后重试')
   } finally {
     indexing.value = false
   }

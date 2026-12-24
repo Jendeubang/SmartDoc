@@ -11,9 +11,8 @@ import com.javaee.documentservice.mapper.DocumentMapper;
 import com.javaee.documentservice.mapper.DocumentVersionMapper;
 import com.javaee.documentservice.service.DocumentAccessService;
 import com.javaee.documentservice.service.DocumentContentService;
+import com.javaee.documentservice.service.DocumentGovernanceService;
 import com.javaee.documentservice.service.DocumentService;
-import com.javaee.documentservice.service.EnterpriseAuditService;
-import com.javaee.documentservice.service.EnterprisePermissionService;
 import com.javaee.documentservice.util.DocumentParserUtil;
 import com.javaee.documentservice.vo.DocumentVO;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -56,10 +55,7 @@ public class DocumentServiceImpl implements DocumentService {
     private DocumentAccessService documentAccessService;
 
     @Autowired
-    private EnterprisePermissionService enterprisePermissionService;
-
-    @Autowired
-    private EnterpriseAuditService enterpriseAuditService;
+    private DocumentGovernanceService governanceService;
 
     @Autowired
     private FileServiceClient fileServiceClient;
@@ -78,8 +74,7 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     @Transactional
     public DocumentVO create(DocumentCreateDTO dto, Long userId) {
-        enterprisePermissionService.assertCanPlace(dto.getOrganizationId(), dto.getDepartmentId(), dto.getFolderId(), userId);
-        // Uploading the same filename into the same personal/enterprise folder replaces the
+        // Uploading the same filename into the same knowledge base replaces the
         // current document instead of creating a second document and a second RAG source.
         // The stable document id lets KnowledgeIndexAgent remove old segments on re-index.
         Document existing = findLatestActiveDocumentWithSameName(dto, userId);
@@ -92,6 +87,7 @@ public class DocumentServiceImpl implements DocumentService {
         document.setCategory(dto.getCategory());
         document.setTags(convertListToJson(dto.getTags()));
         document.setUserId(userId);
+        document.setKnowledgeBaseId(dto.getKnowledgeBaseId());
         document.setOrganizationId(dto.getOrganizationId());
         document.setDepartmentId(dto.getDepartmentId());
         document.setFolderId(dto.getFolderId());
@@ -160,7 +156,6 @@ public class DocumentServiceImpl implements DocumentService {
 
         DocumentVO vo = convertToVO(document);
         vo.setContent(content);
-        enterpriseAuditService.record(document.getOrganizationId(), userId, "DOCUMENT_CREATE", "document", document.getId(), document.getTitle());
         return vo;
     }
 
@@ -169,6 +164,9 @@ public class DocumentServiceImpl implements DocumentService {
         return documentMapper.selectByUserId(userId).stream()
                 .filter(document -> "active".equalsIgnoreCase(document.getStatus()))
                 .filter(document -> dto.getTitle().trim().equals(document.getTitle()))
+                .filter(document -> Objects.equals(blankToNull(dto.getKnowledgeBaseId()),
+                        blankToNull(document.getKnowledgeBaseId())))
+                .filter(document -> !governanceService.isContentLocked(document.getId()))
                 .filter(document -> Objects.equals(blankToNull(dto.getOrganizationId()), blankToNull(document.getOrganizationId())))
                 .filter(document -> Objects.equals(blankToNull(dto.getDepartmentId()), blankToNull(document.getDepartmentId())))
                 .filter(document -> Objects.equals(blankToNull(dto.getFolderId()), blankToNull(document.getFolderId())))
@@ -189,8 +187,6 @@ public class DocumentServiceImpl implements DocumentService {
         document.setUpdateTime(LocalDateTime.now());
         documentMapper.updateById(document);
         DocumentVO updated = reparseSource(document.getId(), userId);
-        enterpriseAuditService.record(document.getOrganizationId(), userId, "DOCUMENT_OVERWRITE", "document",
-                document.getId(), "同名文件覆盖上传：" + document.getTitle());
         return updated;
     }
 
@@ -212,8 +208,9 @@ public class DocumentServiceImpl implements DocumentService {
 
         // 获取当前内容用于保存版本
         documentAccessService.assertCanWrite(document, userId);
-        String originalOrganizationId = document.getOrganizationId();
-
+        if (dto.getContent() != null && governanceService.isContentLocked(id)) {
+            throw new BusinessException("已发布或审核中的文档正文只读，请上传新版本并重新审核");
+        }
         String currentContent = documentContentService.getContent(id, storageBucketName(document));
 
         saveVersion(document, dto.getChangeLog(), currentContent);
@@ -229,7 +226,6 @@ public class DocumentServiceImpl implements DocumentService {
             String targetDepartment = dto.getDepartmentId() == null ? document.getDepartmentId() : blankToNull(dto.getDepartmentId());
             String targetFolder = dto.getFolderId() == null ? document.getFolderId() : blankToNull(dto.getFolderId());
             if (targetOrganization == null) { targetDepartment = null; targetFolder = null; }
-            enterprisePermissionService.assertCanPlace(targetOrganization, targetDepartment, targetFolder, userId);
             document.setOrganizationId(targetOrganization);
             document.setDepartmentId(targetDepartment);
             document.setFolderId(targetFolder);
@@ -258,8 +254,6 @@ public class DocumentServiceImpl implements DocumentService {
 
         DocumentVO vo = convertToVO(document);
         vo.setContent(dto.getContent());
-        enterpriseAuditService.record(document.getOrganizationId() == null ? originalOrganizationId : document.getOrganizationId(), userId,
-                "DOCUMENT_UPDATE", "document", document.getId(), dto.getChangeLog());
         return vo;
     }
 
@@ -271,6 +265,9 @@ public class DocumentServiceImpl implements DocumentService {
             throw new BusinessException("Document does not exist");
         }
         documentAccessService.assertCanWrite(document, userId);
+        if (governanceService.isContentLocked(id)) {
+            throw new BusinessException("已发布或审核中的文档正文只读，请上传新版本并重新审核");
+        }
         document.setParseStatus("parsing");
         documentMapper.updateById(document);
         if (document.getFileId() == null || document.getFileId().isBlank()) {
@@ -332,7 +329,6 @@ public class DocumentServiceImpl implements DocumentService {
         document.setStatus("deleted");
         document.setUpdateTime(LocalDateTime.now());
         documentMapper.updateById(document);
-        enterpriseAuditService.record(document.getOrganizationId(), userId, "DOCUMENT_DELETE", "document", document.getId(), document.getTitle());
 
         // 回收站保留正文和原始文件，只有永久删除才清理存储。
     }
@@ -530,6 +526,9 @@ public class DocumentServiceImpl implements DocumentService {
             throw new BusinessException("文档不存在");
         }
         documentAccessService.assertCanWrite(document, userId);
+        if (governanceService.isContentLocked(documentId)) {
+            throw new BusinessException("已发布或审核中的文档正文只读，请上传新版本并重新审核");
+        }
 
         DocumentVersion version = documentVersionMapper.selectByDocumentIdAndVersion(documentId, versionNumber);
         if (version == null) {
@@ -592,6 +591,7 @@ public class DocumentServiceImpl implements DocumentService {
         vo.setKeywords(convertJsonToList(document.getKeywords()));
         vo.setFileId(document.getFileId());
         vo.setUserId(document.getUserId());
+        vo.setKnowledgeBaseId(document.getKnowledgeBaseId());
         vo.setOrganizationId(document.getOrganizationId());
         vo.setDepartmentId(document.getDepartmentId());
         vo.setFolderId(document.getFolderId());

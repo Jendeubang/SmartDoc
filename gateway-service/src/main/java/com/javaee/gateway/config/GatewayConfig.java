@@ -43,6 +43,12 @@ public class GatewayConfig {
     @Value("${gateway.route.document-ws-uri:http://localhost:8084}")
     private String documentWebSocketUri;
 
+    // Spring Cloud Gateway 4.1.5 in this stack attempts to write rate-limit headers after the response
+    // is committed, which truncates otherwise successful JSON responses. Keep the switch so limiting
+    // can be re-enabled after the gateway dependencies are upgraded.
+    @Value("${custom.rate-limit.enable:false}")
+    private boolean rateLimitEnabled;
+
     // ──────────── 限流组件 ────────────
     @Autowired
     @Qualifier("gatewayRateLimiter")
@@ -66,7 +72,7 @@ public class GatewayConfig {
                 // ── 用户服务 ──────────────────────────────────────────
                 .route("user", r -> r
                         .path("/api/users/**")
-                        .filters(f -> f
+                        .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(defaultRateLimiter)
                                         .setKeyResolver(userKeyResolver)))
@@ -75,7 +81,7 @@ public class GatewayConfig {
                 // ── 文件服务 ──────────────────────────────────────────
                 .route("file", r -> r
                         .path("/api/files/**")
-                        .filters(f -> f
+                        .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(defaultRateLimiter)
                                         .setKeyResolver(userKeyResolver)))
@@ -86,7 +92,7 @@ public class GatewayConfig {
                 .route("ai-read", r -> r
                         .path("/api/ai/aiops/**", "/api/ai/async/jobs/**", "/api/ai/models",
                                 "/api/ai/provider-credentials/**", "/api/ai/agent/conversations/**")
-                        .filters(f -> f
+                        .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(aiReadRateLimiter)
                                         .setKeyResolver(userKeyResolver)))
@@ -95,7 +101,7 @@ public class GatewayConfig {
                 // ── AI 服务 (REST) ────────────────────────────────────
                 .route("ai", r -> r
                         .path("/api/ai/**")
-                        .filters(f -> f
+                        .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(aiRateLimiter)
                                         .setKeyResolver(userKeyResolver)))
@@ -104,7 +110,7 @@ public class GatewayConfig {
                 // ── Agent / Skill 独立接口 ────────────────────────────
                 .route("ai-skills", r -> r
                         .path("/api/skills/**")
-                        .filters(f -> f
+                        .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(aiRateLimiter)
                                         .setKeyResolver(userKeyResolver)))
@@ -117,8 +123,9 @@ public class GatewayConfig {
 
                 // ── 文档服务 ──────────────────────────────────────────
                 .route("document", r -> r
-                        .path("/api/documents/**", "/api/enterprise/**", "/api/public/shares/**")
-                        .filters(f -> f
+                        .path("/api/documents/**",
+                                "/api/knowledge-bases/**", "/api/governance/**", "/api/audit/**")
+                        .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(defaultRateLimiter)
                                         .setKeyResolver(userKeyResolver)))
