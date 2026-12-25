@@ -37,10 +37,9 @@ public class BaseSecurityConfig {
     protected void applyBaseSecurityConfig(HttpSecurity http) throws Exception {
         http
             // 禁用CSRF保护，适合API服务
-            .csrf().disable()
+            .csrf(csrf -> csrf.disable())
             // 使用无状态会话管理
-            .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-            .and()
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             // 添加JWT认证过滤器
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
     }
