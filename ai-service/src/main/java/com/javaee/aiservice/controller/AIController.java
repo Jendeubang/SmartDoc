@@ -107,12 +107,13 @@ public class AIController {
 
     // 会议纪要生成：上传音频 → ASR 转写 → 大模型整理为结构化会议纪要。
     @PostMapping(value = "/meeting-minutes/audio", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "录音生成会议纪要", description = "上传音频后先调用 ASR 转写服务，再由 DeepSeek 整理为结构化会议纪要")
+    @Operation(summary = "录音生成会议纪要", description = "上传音频后按路由调用本地 Whisper ASR 或 DashScope 转写，并整理为结构化会议纪要")
     public Result<Map<String, String>> createMeetingMinutesFromAudio(
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) String title,
-            @RequestParam(required = false, defaultValue = "auto") String language) {
-        SpeechTranscriptionService.MeetingMinutes result = speechTranscriptionService.transcribeAndSummarize(file, title, language);
+            @RequestParam(required = false, defaultValue = "auto") String language,
+            @RequestParam(required = false, defaultValue = "false") boolean localOnly) {
+        SpeechTranscriptionService.MeetingMinutes result = speechTranscriptionService.transcribeAndSummarize(file, title, language, localOnly);
         Map<String, String> payload = new HashMap<>();
         payload.put("transcript", result.transcript());
         payload.put("minutes", result.minutes());

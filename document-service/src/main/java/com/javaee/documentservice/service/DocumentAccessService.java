@@ -9,6 +9,7 @@ import com.javaee.documentservice.mapper.DocumentAccessMapper;
 import com.javaee.documentservice.security.RequestUserContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.http.HttpEntity;
@@ -38,6 +39,12 @@ public class DocumentAccessService {
     @Value("${user.service.url:http://localhost:8081}")
     private String userServiceUrl;
     @Autowired private InternalServiceTokenProvider internalServiceTokenProvider;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired(required = false)
+    private KbFolderService kbFolderService;
 
     private final RestTemplate restTemplate = new RestTemplate();
 
@@ -153,8 +160,36 @@ public class DocumentAccessService {
     // 断言当前用户可写文档，否则抛出无权异常
     public void assertCanWrite(Document document, Long userId) {
         if (!canAccess(document, userId, WRITE_ROLES)) {
-            throw new BusinessException("无权修改此文档");
+            throw new BusinessException("无权修改此文档（仅文档创建者、知识库负责人、管理员或指定更新维护人可修改）");
         }
+    }
+
+    // 断言当前用户可删除文档：系统管理员、文档创建者、知识库负责人(Owner)或知识库指定的删除权限人
+    public void assertCanDelete(Document document, Long userId) {
+        if (document == null || userId == null) {
+            throw new BusinessException("无权删除此文档");
+        }
+        if (requestUserContext.isAdmin() || isOwner(document, userId)) {
+            return;
+        }
+        String kbId = document.getKnowledgeBaseId();
+        if (jdbcTemplate != null && kbId != null && !kbId.isBlank()) {
+            try {
+                List<Map<String, Object>> kbs = jdbcTemplate.queryForList(
+                        "SELECT owner_user_id, deleter_user_ids_json FROM knowledge_base WHERE id=? AND deleted=0", kbId);
+                if (!kbs.isEmpty()) {
+                    Map<String, Object> kb = kbs.get(0);
+                    if (String.valueOf(userId).equals(String.valueOf(kb.get("owner_user_id")))) {
+                        return;
+                    }
+                    String deletersJson = kb.get("deleter_user_ids_json") == null ? "" : String.valueOf(kb.get("deleter_user_ids_json"));
+                    if (KnowledgeBaseService.parseIdList(deletersJson).contains(userId)) {
+                        return;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        throw new BusinessException("无权删除此文档（仅知识库负责人、指定删除权限人、文档创建者或系统管理员可删除）");
     }
 
     // 断言当前用户可评论/建议：所有者、管理员或有效协作角色均可
@@ -193,7 +228,78 @@ public class DocumentAccessService {
                 .eq("user_id", userId)
                 .in("role", allowedRoles)
                 .and(w -> w.isNull("expires_at").or().gt("expires_at", LocalDateTime.now())));
-        return count != null && count > 0;
+        if (count != null && count > 0) {
+            return true;
+        }
+        if (!canAccessViaKnowledgeBase(document.getKnowledgeBaseId(), userId, allowedRoles)) {
+            return false;
+        }
+        if (kbFolderService != null) {
+            boolean writeRequired = !allowedRoles.contains("viewer");
+            return kbFolderService.canAccessDocumentFolder(document, userId, false, writeRequired);
+        }
+        return true;
+    }
+
+    private boolean canAccessViaKnowledgeBase(String kbId, Long userId, Set<String> allowedRoles) {
+        if (jdbcTemplate == null || kbId == null || kbId.isBlank() || userId == null) {
+            return false;
+        }
+        try {
+            List<Map<String, Object>> kbs = jdbcTemplate.queryForList(
+                    """
+                    SELECT owner_user_id, visibility,
+                           manager_user_ids_json, reviewer_user_ids_json, editor_user_ids_json, deleter_user_ids_json
+                    FROM knowledge_base WHERE id=? AND deleted=0
+                    """, kbId);
+            if (kbs.isEmpty()) return false;
+            Map<String, Object> kb = kbs.get(0);
+            if (String.valueOf(userId).equals(String.valueOf(kb.get("owner_user_id")))) {
+                return true;
+            }
+            Integer activeUser = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM `user` WHERE id=? AND status=1", Integer.class, userId);
+            if (activeUser == null || activeUser == 0) return false;
+            boolean readOnlyCheck = allowedRoles.contains("viewer");
+            List<Long> managers = KnowledgeBaseService.parseIdList(kb.get("manager_user_ids_json") == null ? null : String.valueOf(kb.get("manager_user_ids_json")));
+            List<Long> editors = KnowledgeBaseService.parseIdList(kb.get("editor_user_ids_json") == null ? null : String.valueOf(kb.get("editor_user_ids_json")));
+            List<Long> reviewers = KnowledgeBaseService.parseIdList(kb.get("reviewer_user_ids_json") == null ? null : String.valueOf(kb.get("reviewer_user_ids_json")));
+            List<Long> deleters = KnowledgeBaseService.parseIdList(kb.get("deleter_user_ids_json") == null ? null : String.valueOf(kb.get("deleter_user_ids_json")));
+            if (managers.contains(userId) || editors.contains(userId)) {
+                return true;
+            }
+            if (readOnlyCheck && (reviewers.contains(userId) || deleters.contains(userId))) {
+                return true;
+            }
+            if (readOnlyCheck && "ORGANIZATION".equals(String.valueOf(kb.get("visibility")))) {
+                return true;
+            }
+            Set<String> userDepts = kbFolderService != null
+                    ? kbFolderService.resolveUserDepartmentChain(userId)
+                    : Collections.emptySet();
+            List<Map<String, Object>> perms = jdbcTemplate.queryForList(
+                    "SELECT subject_type, subject_id, role FROM kb_permission WHERE knowledge_base_id = ?", kbId);
+            String uidStr = String.valueOf(userId);
+            for (Map<String, Object> p : perms) {
+                String st = p.get("subject_type") == null ? "" : String.valueOf(p.get("subject_type")).trim().toUpperCase(Locale.ROOT);
+                String sid = p.get("subject_id") == null ? "" : String.valueOf(p.get("subject_id")).trim();
+                String role = p.get("role") == null ? "" : String.valueOf(p.get("role")).trim().toLowerCase(Locale.ROOT);
+                boolean matched = ("USER".equals(st) && uidStr.equals(sid))
+                        || ("DEPT".equals(st) && userDepts.contains(sid));
+                if (!matched) continue;
+                if ("admin".equals(role) || allowedRoles.contains(role)) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String minSpaceRole(String a, String b) {
+        int ra = "admin".equals(a) ? 3 : ("editor".equals(a) ? 2 : 1);
+        int rb = "admin".equals(b) ? 3 : ("editor".equals(b) ? 2 : 1);
+        int m = Math.min(ra, rb);
+        return m >= 3 ? "admin" : (m == 2 ? "editor" : "viewer");
     }
 
     private String normalizeRole(String role) {

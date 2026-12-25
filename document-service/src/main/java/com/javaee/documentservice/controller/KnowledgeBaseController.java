@@ -7,6 +7,7 @@ import com.javaee.documentservice.mapper.DocumentMapper;
 import com.javaee.documentservice.security.RequestUserContext;
 import com.javaee.documentservice.service.AuditService;
 import com.javaee.documentservice.service.DocumentGovernanceService;
+import com.javaee.documentservice.service.KbFolderService;
 import com.javaee.documentservice.service.KnowledgeBaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,22 +25,24 @@ public class KnowledgeBaseController {
     private final KnowledgeBaseService service;
     private final DocumentMapper documentMapper;
     private final DocumentGovernanceService governance;
+    private final KbFolderService folderService;
     private final RequestUserContext users;
     private final AuditService audit;
 
     public KnowledgeBaseController(KnowledgeBaseService service, DocumentMapper documentMapper,
-                                   DocumentGovernanceService governance, RequestUserContext users,
-                                   AuditService audit) {
+                                   DocumentGovernanceService governance, KbFolderService folderService,
+                                   RequestUserContext users, AuditService audit) {
         this.service = service;
         this.documentMapper = documentMapper;
         this.governance = governance;
+        this.folderService = folderService;
         this.users = users;
         this.audit = audit;
     }
 
     @GetMapping
-    public Result<List<Map<String, Object>>> list() {
-        return Result.success(service.listAccessible(users.getRequiredUserId(), users.isAdmin()));
+    public Result<List<Map<String, Object>>> list(@RequestParam(required = false) String spaceId) {
+        return Result.success(service.listAccessible(users.getRequiredUserId(), users.isAdmin(), spaceId));
     }
 
     @GetMapping("/{id}")
@@ -87,13 +90,62 @@ public class KnowledgeBaseController {
         return Result.success();
     }
 
+    @GetMapping("/{id}/permissions")
+    @Operation(summary = "查看知识库部门/个人白名单授权")
+    public Result<List<Map<String, Object>>> permissions(@PathVariable String id) {
+        return Result.success(service.listPermissions(id, users.getRequiredUserId(), users.isAdmin()));
+    }
+
+    @PostMapping("/{id}/permissions")
+    @Operation(summary = "新增或更新知识库部门/个人白名单授权")
+    public Result<Map<String, Object>> grantPermission(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        Map<String, Object> granted = service.grantPermission(id, body, users.getRequiredUserId(), users.isAdmin());
+        audit.log("KB_PERMISSION_GRANT", "knowledge_base", id, granted);
+        return Result.success(granted);
+    }
+
+    @DeleteMapping("/{id}/permissions/{permissionId}")
+    @Operation(summary = "移除知识库授权")
+    public Result<Void> revokePermission(@PathVariable String id, @PathVariable String permissionId) {
+        service.revokePermission(id, permissionId, users.getRequiredUserId(), users.isAdmin());
+        audit.log("KB_PERMISSION_REVOKE", "knowledge_base", id, Map.of("permissionId", permissionId));
+        return Result.success();
+    }
+
+    @PutMapping("/{id}/permissions/batch")
+    @Operation(summary = "批量保存知识库可见范围与企微部门/成员授权")
+    public Result<Map<String, Object>> savePermissionsBatch(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        Map<String, Object> updated = service.savePermissionsBatch(id, body, users.getRequiredUserId(), users.isAdmin());
+        audit.log("KB_PERMISSION_BATCH", "knowledge_base", id,
+                Map.of("visibility", updated.get("visibility"), "summary", updated.get("permissionSummary")));
+        return Result.success(updated);
+    }
+
+    @PutMapping("/{id}/roles")
+    @Operation(summary = "配置知识库负责人(Owner)及管理/审核/更新/删除职责成员")
+    public Result<Map<String, Object>> updateRoles(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        Map<String, Object> updated = service.updateRoles(id, body, users.getRequiredUserId(), users.isAdmin());
+        audit.log("KB_ROLES_UPDATE", "knowledge_base", id, Map.of(
+                "ownerUserId", updated.getOrDefault("ownerUserId", ""),
+                "ownerName", updated.getOrDefault("ownerName", ""),
+                "managerCount", updated.get("managerUserIds") instanceof List<?> l ? l.size() : 0,
+                "reviewerCount", updated.get("reviewerUserIds") instanceof List<?> l ? l.size() : 0,
+                "editorCount", updated.get("editorUserIds") instanceof List<?> l ? l.size() : 0,
+                "deleterCount", updated.get("deleterUserIds") instanceof List<?> l ? l.size() : 0
+        ));
+        return Result.success(updated);
+    }
+
     @GetMapping("/{id}/documents")
     @Operation(summary = "获取知识库内的可访问文档及治理状态")
     public Result<List<Map<String, Object>>> documents(@PathVariable String id) {
-        service.getAccessible(id, users.getRequiredUserId(), users.isAdmin());
-        List<Document> documents = users.isAdmin()
+        Long userId = users.getRequiredUserId();
+        boolean admin = users.isAdmin();
+        service.getAccessible(id, userId, admin);
+        List<Document> rawDocs = admin
                 ? documentMapper.selectByStatus("active")
-                : documentMapper.selectAccessibleByUserId(users.getRequiredUserId());
+                : documentMapper.selectAccessibleByUserId(userId);
+        List<Document> documents = folderService.filterAccessibleDocuments(rawDocs, userId, admin);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Document document : documents) {
             if (!id.equals(document.getKnowledgeBaseId())) continue;
@@ -108,6 +160,8 @@ public class KnowledgeBaseController {
             item.put("createTime", document.getCreateTime());
             item.put("updateTime", document.getUpdateTime());
             item.put("knowledgeBaseId", document.getKnowledgeBaseId());
+            item.put("folderId", document.getFolderId());
+            item.put("sourceUrl", document.getSourceUrl());
             Map<String, Object> gov = governance.findRecord(document.getId());
             if (gov != null) {
                 item.put("lifecycleStatus", gov.get("status"));

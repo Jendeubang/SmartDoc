@@ -5,6 +5,8 @@ package com.javaee.aiservice.rag;
  * 知识库领域模型，管理知识库元信息、分段列表及相关配置。
  */
 
+import com.javaee.aiservice.service.HybridRoutingService;
+import com.javaee.common.exception.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +30,7 @@ public class KnowledgeBase {
     private static final String DOCUMENT_PREFIX = "doc:";
     private static final String CONTENT_PREFIX = "content:";
     private static final String SEGMENT_PREFIX = "segment:";
+    private static final String PARENT_PREFIX = "parent:";
     private static final String DOC_SEGMENTS_PREFIX = "doc_segments:";
     // [NEW] 分块元数据前缀，与 VectorStore 保持一致
     private static final String METADATA_PREFIX = "metadata:";
@@ -43,6 +46,15 @@ public class KnowledgeBase {
 
     @Autowired
     private DocumentSegmenter documentSegmenter;
+
+    @Autowired(required = false)
+    private LocalEmbeddingService localEmbeddingService;
+
+    @Autowired(required = false)
+    private HybridRoutingService hybridRoutingService;
+
+    @Autowired(required = false)
+    private LocalQueryExpander localQueryExpander;
 
     /**
      * 本地 BM25 索引：启动时从 Redis 构建，文档增删时增量维护。
@@ -92,8 +104,13 @@ public class KnowledgeBase {
 
             Map<String, Object> docMetadata = normalizeMetadata(metadata);
             boolean localOnly = isLocalOnlyMetadata(docMetadata);
+            if (localOnly && hybridRoutingService != null) {
+                String sensitivity = String.valueOf(docMetadata.getOrDefault("sensitivityLevel", "RESTRICTED"));
+                hybridRoutingService.assertLocalEmbeddingGuard(sensitivity, hybridRoutingService.getConfig());
+            }
             docMetadata.put("strategy", strategyType.name());
             docMetadata.put("totalLength", content.length());
+            docMetadata.put("vectorSpace", localOnly ? "local" : "cloud");
 
             redisTemplate.opsForValue().set(contentKey, content);
             redisTemplate.opsForHash().putAll(docKey, docMetadata);
@@ -103,12 +120,16 @@ public class KnowledgeBase {
 
             if (segments.isEmpty()) {
                 log.warn("文档分段结果为空，直接存储完整文档");
-                // 涉密知识库只保存正文与词法索引，不调用云端 Embedding。
-                if (!localOnly) vectorStore.store(documentId, content, docMetadata);
+                if (localOnly) {
+                    storeLocalEmbedding(documentId, content, docMetadata);
+                } else {
+                    vectorStore.store(documentId, content, docMetadata);
+                }
                 return;
             }
 
             List<String> segmentIds = new ArrayList<>();
+            Set<String> persistedParents = new HashSet<>();
             for (SegmentStrategy.Segment segment : segments) {
                 String segmentId = segment.getSegmentId();
                 segmentIds.add(segmentId);
@@ -119,20 +140,35 @@ public class KnowledgeBase {
                 Map<String, Object> segmentMetadata = new HashMap<>(docMetadata);
                 segmentMetadata.put("documentId", documentId);
                 segmentMetadata.put("segmentIndex", segment.getIndex());
-                segmentMetadata.put("segmentTitle", segment.getTitle());
+                segmentMetadata.put("segmentTitle", segment.getTitle() == null ? "" : segment.getTitle());
                 segmentMetadata.put("charCount", segment.getCharCount());
+                segmentMetadata.put("sourceType", "auto");
                 // [NEW] 保存语义分块的相邻链接，支持检索时上下文贯通
                 if (segment.getPrevChunkId() != null) {
                     segmentMetadata.put("prevChunkId", segment.getPrevChunkId());
                 }
                 if (segment.getNextChunkId() != null) {
-                segmentMetadata.put("nextChunkId", segment.getNextChunkId());
+                    segmentMetadata.put("nextChunkId", segment.getNextChunkId());
                 }
+                // [P2] 保存父子分段关联，支持“小块精准召回 + 完整父段生成”
+                if (segment.getParentId() != null && segment.getParentContent() != null) {
+                    segmentMetadata.put("parentId", segment.getParentId());
+                    segmentMetadata.put("parentTitle", segment.getParentTitle() == null ? "" : segment.getParentTitle());
+                    segmentMetadata.put("parentCharCount", segment.getParentContent().length());
+                    if (persistedParents.add(segment.getParentId())) {
+                        redisTemplate.opsForValue().set(PARENT_PREFIX + segment.getParentId(), segment.getParentContent());
+                    }
+                }
+                // Always persist segment metadata in Redis so local BM25-only chunks retain full metadata
+                redisTemplate.opsForHash().putAll(METADATA_PREFIX + segmentId, segmentMetadata);
 
                 indexText(segmentContentKey, segmentId, segment.getContent(), segmentMetadata);
 
-                // 涉密知识库只保存正文与词法索引，不调用云端 Embedding。
-                if (!localOnly) vectorStore.store(segmentId, segment.getContent(), segmentMetadata);
+                if (localOnly) {
+                    storeLocalEmbedding(segmentId, segment.getContent(), segmentMetadata);
+                } else {
+                    vectorStore.store(segmentId, segment.getContent(), segmentMetadata);
+                }
             }
 
             redisTemplate.opsForValue().set(DOC_SEGMENTS_PREFIX + documentId, segmentIds);
@@ -157,7 +193,12 @@ public class KnowledgeBase {
             List<String> segmentIds = getSegmentIds(documentId);
 
             for (String segmentId : segmentIds) {
+                String parentId = getChunkMetadata(segmentId, "parentId");
+                if (parentId != null && !parentId.isBlank()) {
+                    redisTemplate.delete(PARENT_PREFIX + parentId);
+                }
                 redisTemplate.delete(SEGMENT_PREFIX + segmentId);
+                redisTemplate.delete(METADATA_PREFIX + segmentId);
                 vectorStore.delete(segmentId);
             }
 
@@ -235,12 +276,29 @@ public class KnowledgeBase {
         try {
             List<String> segmentIds = getSegmentIds(documentId);
             List<Map<String, Object>> segments = new ArrayList<>();
+            Map<String, Object> docMeta = getDocumentMetadata(documentId);
+            int seq = 0;
 
             for (String segmentId : segmentIds) {
-                Map<String, Object> segmentInfo = new HashMap<>();
+                String content = getSegmentContent(segmentId);
+                Map<String, Object> meta = vectorStoreMetadata(segmentId);
+                Map<String, Object> segmentInfo = new LinkedHashMap<>();
                 segmentInfo.put("segmentId", segmentId);
-                segmentInfo.put("content", getSegmentContent(segmentId));
+                segmentInfo.put("documentId", documentId);
+                segmentInfo.put("index", meta.getOrDefault("segmentIndex", seq));
+                segmentInfo.put("title", meta.getOrDefault("segmentTitle", meta.getOrDefault("parentTitle", "分段 #" + (seq + 1))));
+                segmentInfo.put("content", content == null ? "" : content);
+                int charCount = content == null ? 0 : content.length();
+                segmentInfo.put("charCount", charCount);
+                segmentInfo.put("estimatedTokens", Math.max(1, (charCount + 1) / 2));
+                segmentInfo.put("parentId", meta.get("parentId"));
+                segmentInfo.put("parentTitle", meta.get("parentTitle"));
+                segmentInfo.put("parentCharCount", meta.get("parentCharCount"));
+                segmentInfo.put("sourceType", meta.getOrDefault("sourceType", "auto"));
+                segmentInfo.put("strategy", meta.getOrDefault("strategy", docMeta.getOrDefault("strategy", "AUTO")));
+                segmentInfo.put("vectorSpace", meta.getOrDefault("vectorSpace", docMeta.getOrDefault("vectorSpace", "cloud")));
                 segments.add(segmentInfo);
+                seq++;
             }
 
             return segments;
@@ -248,6 +306,123 @@ public class KnowledgeBase {
             log.error("获取文档分段失败", e);
             throw new RuntimeException("获取文档分段失败: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * P1 Manual Chunk Curation: edit an existing segment's title & content and sync BM25 + vector store.
+     */
+    public Map<String, Object> updateSegment(String documentId, String segmentId, String title, String newContent) {
+        if (newContent == null || newContent.trim().isEmpty()) {
+            throw new BusinessException("切片内容不能为空");
+        }
+        List<String> segmentIds = new ArrayList<>(getSegmentIds(documentId));
+        if (!segmentIds.contains(segmentId)) {
+            throw new BusinessException("目标切片不存在或不属于该文档");
+        }
+        String cleanContent = newContent.trim();
+        Map<String, Object> docMeta = normalizeMetadata(getDocumentMetadata(documentId));
+        Map<String, Object> segMeta = new HashMap<>(docMeta);
+        segMeta.putAll(vectorStoreMetadata(segmentId));
+        segMeta.put("documentId", documentId);
+        if (title != null && !title.trim().isEmpty()) {
+            segMeta.put("segmentTitle", title.trim());
+        }
+        segMeta.put("charCount", cleanContent.length());
+        segMeta.put("sourceType", "edited");
+        // Edited child overrides any stale parent text so curator edits take effect verbatim
+        segMeta.remove("parentId");
+
+        boolean localOnly = isLocalOnlyMetadata(segMeta);
+        String segmentContentKey = SEGMENT_PREFIX + segmentId;
+        redisTemplate.opsForValue().set(segmentContentKey, cleanContent);
+        redisTemplate.opsForHash().putAll(METADATA_PREFIX + segmentId, segMeta);
+        indexText(segmentContentKey, segmentId, cleanContent, segMeta);
+
+        if (vectorStore != null) {
+            vectorStore.delete(segmentId);
+            if (localOnly) {
+                storeLocalEmbedding(segmentId, cleanContent, segMeta);
+            } else {
+                vectorStore.store(segmentId, cleanContent, segMeta);
+            }
+        }
+        return Map.of("segmentId", segmentId, "documentId", documentId,
+                "title", segMeta.getOrDefault("segmentTitle", ""),
+                "content", cleanContent, "charCount", cleanContent.length());
+    }
+
+    /**
+     * P1 Manual Chunk Curation: remove a dirty/noisy segment from Redis, BM25, and vector index.
+     */
+    public void deleteSegment(String documentId, String segmentId) {
+        List<String> segmentIds = new ArrayList<>(getSegmentIds(documentId));
+        if (!segmentIds.remove(segmentId)) {
+            throw new BusinessException("目标切片不存在或不属于该文档");
+        }
+        redisTemplate.delete(SEGMENT_PREFIX + segmentId);
+        redisTemplate.delete(METADATA_PREFIX + segmentId);
+        bm25Index.remove(SEGMENT_PREFIX + segmentId);
+        if (vectorStore != null) {
+            vectorStore.delete(segmentId);
+        }
+        redisTemplate.opsForValue().set(DOC_SEGMENTS_PREFIX + documentId, segmentIds);
+    }
+
+    /**
+     * P1 Manual Chunk Curation: append a curated FAQ Q&A segment directly into this document's live RAG index.
+     */
+    public Map<String, Object> addFaqSegment(String documentId, String question, String answer, Map<String, Object> fallbackDocMeta) {
+        String q = question == null ? "" : question.trim();
+        String a = answer == null ? "" : answer.trim();
+        if (q.isEmpty() || a.isEmpty()) {
+            throw new BusinessException("FAQ 问题和标准答案均不能为空");
+        }
+        String content = "【标准 FAQ 补充】\n问题：" + q + "\n标准答案：" + a;
+        String segmentId = documentId + "_faq_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+
+        Map<String, Object> docMeta = getDocumentMetadata(documentId);
+        if (docMeta.isEmpty() && fallbackDocMeta != null) {
+            docMeta = normalizeMetadata(fallbackDocMeta);
+            redisTemplate.opsForHash().putAll(DOCUMENT_PREFIX + documentId, docMeta);
+        } else {
+            docMeta = normalizeMetadata(docMeta);
+        }
+
+        List<String> segmentIds = new ArrayList<>(getSegmentIds(documentId));
+        int nextIndex = segmentIds.size();
+        segmentIds.add(segmentId);
+
+        Map<String, Object> segMeta = new HashMap<>(docMeta);
+        segMeta.put("documentId", documentId);
+        segMeta.put("segmentIndex", nextIndex);
+        segMeta.put("segmentTitle", "FAQ: " + (q.length() > 48 ? q.substring(0, 48) : q));
+        segMeta.put("charCount", content.length());
+        segMeta.put("sourceType", "manual_faq");
+
+        boolean localOnly = isLocalOnlyMetadata(segMeta);
+        String segmentContentKey = SEGMENT_PREFIX + segmentId;
+        redisTemplate.opsForValue().set(segmentContentKey, content);
+        redisTemplate.opsForHash().putAll(METADATA_PREFIX + segmentId, segMeta);
+        redisTemplate.opsForValue().set(DOC_SEGMENTS_PREFIX + documentId, segmentIds);
+        indexText(segmentContentKey, segmentId, content, segMeta);
+
+        if (vectorStore != null) {
+            if (localOnly) {
+                storeLocalEmbedding(segmentId, content, segMeta);
+            } else {
+                vectorStore.store(segmentId, content, segMeta);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("segmentId", segmentId);
+        out.put("documentId", documentId);
+        out.put("index", nextIndex);
+        out.put("title", segMeta.get("segmentTitle"));
+        out.put("content", content);
+        out.put("charCount", content.length());
+        out.put("estimatedTokens", Math.max(1, (content.length() + 1) / 2));
+        out.put("sourceType", "manual_faq");
+        return out;
     }
 
     public List<Map<String, Object>> search(String query, int topK) {
@@ -302,8 +477,7 @@ public class KnowledgeBase {
     }
 
     /**
-     * Local-only lexical retrieval used for SENSITIVE/RESTRICTED knowledge bases.
-     * It never calls VectorStore, EmbeddingModel or the cloud rerank service.
+     * Local-only lexical retrieval fallback (never calls cloud Embedding/Rerank).
      */
     public List<Map<String, Object>> bm25OnlySearch(String query, int topK,
                                                     Map<String, Object> filters) {
@@ -312,9 +486,108 @@ public class KnowledgeBase {
         return bridgeContext(results);
     }
 
+    /**
+     * True local-only hybrid retrieval for SENSITIVE/RESTRICTED knowledge bases:
+     * combines local Ollama embedding (if enabled) + dual-query local BM25 (original + P2 qwen/dictionary
+     * keyword expansion via RRF) + P2 parent-child section expansion.
+     * Never calls cloud EmbeddingModel, Spring AI cloud VectorStore, or cloud Rerank.
+     */
+    public List<Map<String, Object>> localHybridSearch(String query, int topK, Map<String, Object> filters) {
+        int recallSize = Math.max(10, topK * 3);
+        List<Map<String, Object>> exactBm25 = bm25Search(query, recallSize, filters);
+
+        // P2: Zero-extra-model local query keyword expansion (dictionary + local qwen2.5:3b)
+        List<String> expandedKeywords = Collections.emptyList();
+        String expansionMode = "none";
+        List<Map<String, Object>> bm25Results = exactBm25;
+        if (localQueryExpander != null) {
+            LocalQueryExpander.ExpansionResult exp = localQueryExpander.expand(query, true);
+            expandedKeywords = exp.keywords();
+            expansionMode = exp.mode();
+            if (!expandedKeywords.isEmpty() && !exp.expandedQuery().equals(query)) {
+                List<Map<String, Object>> expandedBm25 = bm25Search(exp.expandedQuery(), recallSize, filters);
+                bm25Results = exactBm25.isEmpty()
+                        ? expandedBm25
+                        : RrfFusion.fuse(exactBm25, expandedBm25, recallSize);
+            }
+        } else {
+            String legacyExpanded = expandQuery(query);
+            if (legacyExpanded != null) {
+                List<Map<String, Object>> expandedBm25 = bm25Search(legacyExpanded, recallSize, filters);
+                bm25Results = exactBm25.isEmpty()
+                        ? expandedBm25
+                        : RrfFusion.fuse(exactBm25, expandedBm25, recallSize);
+                expansionMode = "dictionary";
+            }
+        }
+
+        List<Map<String, Object>> localVectorResults = Collections.emptyList();
+        if (localEmbeddingService != null && vectorStore != null) {
+            try {
+                float[] queryVec = localEmbeddingService.embed(query);
+                localVectorResults = vectorStore.searchLocal(queryVec, recallSize, filters);
+            } catch (Exception e) {
+                log.warn("涉密库本地向量召回不可用，仅回退到本地 BM25（禁止回退云端）: {}", e.getMessage());
+            }
+        }
+        List<Map<String, Object>> merged;
+        if (localVectorResults.isEmpty()) {
+            merged = hydrateResults(bm25Results);
+            if (merged.size() > topK) merged = new ArrayList<>(merged.subList(0, topK));
+        } else {
+            merged = RrfFusion.fuse(hydrateResults(localVectorResults), hydrateResults(bm25Results), topK);
+        }
+        List<Map<String, Object>> expanded = bridgeContext(merged);
+        for (Map<String, Object> item : expanded) {
+            item.put("expandedKeywords", expandedKeywords);
+            item.put("queryExpansionMode", expansionMode);
+        }
+        return expanded;
+    }
+
+    /**
+     * Purge all cloud vectors belonging to a knowledge base (used when upgrading KB to SENSITIVE/RESTRICTED).
+     */
+    public int purgeCloudVectorsForKnowledgeBase(String knowledgeBaseId) {
+        if (knowledgeBaseId == null || knowledgeBaseId.isBlank()) return 0;
+        List<String> cloudIds = new ArrayList<>();
+        for (String docId : getAllDocumentIds()) {
+            Map<String, Object> meta = getDocumentMetadata(docId);
+            if (knowledgeBaseId.equals(String.valueOf(meta.getOrDefault("knowledgeBaseId", "default")))) {
+                cloudIds.add(docId);
+                cloudIds.addAll(getSegmentIds(docId));
+            }
+        }
+        return vectorStore == null ? 0 : vectorStore.purgeCloudVectors(knowledgeBaseId, cloudIds);
+    }
+
+    private void storeLocalEmbedding(String id, String content, Map<String, Object> metadata) {
+        if (localEmbeddingService == null) {
+            log.debug("未注入 LocalEmbeddingService，涉密文档保留本地 BM25 词法索引: id={}", id);
+            return;
+        }
+        try {
+            float[] localVector = localEmbeddingService.embed(content);
+            vectorStore.storeLocal(id, content, metadata, localVector);
+        } catch (BusinessException e) {
+            if (localEmbeddingService.isStrictRequired()) {
+                throw e;
+            }
+            log.warn("本地向量化失败（非严格模式，仅保留本地 BM25，禁止回退云端）: id={}, reason={}", id, e.getMessage());
+        } catch (Exception e) {
+            if (localEmbeddingService.isStrictRequired()) {
+                throw new BusinessException("本地向量化失败，已阻止涉密文档回退到云端向量：" + e.getMessage());
+            }
+            log.warn("本地向量化失败（非严格模式，仅保留本地 BM25，禁止回退云端）: id={}, reason={}", id, e.getMessage());
+        }
+    }
+
     private boolean isLocalOnlyMetadata(Map<String, Object> metadata) {
-        Object value = metadata == null ? null : metadata.get("localOnly");
-        return Boolean.TRUE.equals(value) || "true".equalsIgnoreCase(String.valueOf(value));
+        if (metadata == null) return false;
+        Object value = metadata.get("localOnly");
+        if (Boolean.TRUE.equals(value) || "true".equalsIgnoreCase(String.valueOf(value))) return true;
+        Object sensitivity = metadata.get("sensitivityLevel");
+        return sensitivity != null && HybridRoutingService.isLocalOnlyLevel(String.valueOf(sensitivity));
     }
 
     public List<Map<String, Object>> hybridSearch(String query, int topK) {
@@ -628,8 +901,11 @@ public class KnowledgeBase {
     }
 
     /**
-     * 为命中分块附带前后相邻分块，但不把它们作为新的检索命中项。
-     * 顶层结果数量始终保持 topK，下游的来源统计和页面来源卡片只读取顶层结果。
+     * P2 Parent-Child context expansion + sibling context bridging:
+     * - If a matched Child chunk belongs to a Parent section, expand to the full Parent content
+     *   and deduplicate multiple child hits from the same parent so lightweight LLMs receive
+     *   coherent, non-fragmented clauses/tables.
+     * - Otherwise attach prev/next sibling context chunks as before.
      */
     private List<Map<String, Object>> bridgeContext(List<Map<String, Object>> results) {
         if (results == null || results.isEmpty()) {
@@ -637,12 +913,40 @@ public class KnowledgeBase {
         }
 
         List<Map<String, Object>> bridged = new ArrayList<>(results.size());
+        Set<String> seenParents = new HashSet<>();
         for (Map<String, Object> result : results) {
             Map<String, Object> enriched = new LinkedHashMap<>(result);
+            Object rawId = result.get("id");
+            String parentId = result.get("parentId") != null
+                    ? String.valueOf(result.get("parentId"))
+                    : (rawId == null ? null : getChunkMetadata(rawId.toString(), "parentId"));
+
+            if (parentId != null && !parentId.isBlank()) {
+                if (!seenParents.add(parentId)) {
+                    // Deduplicate multiple child hits from the same Parent section
+                    continue;
+                }
+                String parentContent = getParentContent(parentId);
+                if (parentContent != null && !parentContent.isBlank()) {
+                    enriched.put("matchedChildSnippet", result.get("content"));
+                    enriched.put("content", parentContent);
+                    enriched.put("parentId", parentId);
+                    enriched.put("parentExpanded", true);
+                    String pTitle = result.get("parentTitle") != null
+                            ? String.valueOf(result.get("parentTitle"))
+                            : getChunkMetadata(rawId == null ? "" : rawId.toString(), "parentTitle");
+                    if (pTitle != null && !pTitle.isBlank()) {
+                        enriched.put("parentTitle", pTitle);
+                    }
+                    bridged.add(enriched);
+                    continue;
+                }
+            }
+
             List<Map<String, Object>> contextChunks = new ArrayList<>();
             Set<String> seen = new HashSet<>();
-            if (result.get("id") != null) {
-                seen.add(result.get("id").toString());
+            if (rawId != null) {
+                seen.add(rawId.toString());
             }
             addContextChunk(contextChunks, result, "prevChunkId", seen);
             addContextChunk(contextChunks, result, "nextChunkId", seen);
@@ -652,6 +956,15 @@ public class KnowledgeBase {
             bridged.add(enriched);
         }
         return bridged;
+    }
+
+    private String getParentContent(String parentId) {
+        try {
+            Object v = redisTemplate.opsForValue().get(PARENT_PREFIX + parentId);
+            return v == null ? null : v.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 从 Redis 读取分块元数据中的指定字段 */
@@ -726,6 +1039,13 @@ public class KnowledgeBase {
             if (PermissionAwareRagService.ALLOWED_DOCUMENT_IDS_FILTER.equals(filter.getKey())) {
                 if (!(expected instanceof Collection<?> allowedIds)
                         || !allowedIds.contains(String.valueOf(metadata.get("documentId")))) {
+                    return false;
+                }
+                continue;
+            }
+            if (PermissionAwareRagService.ALLOWED_KB_IDS_FILTER.equals(filter.getKey())) {
+                if (!(expected instanceof Collection<?> kbIds)
+                        || !kbIds.contains(String.valueOf(metadata.getOrDefault("knowledgeBaseId", "default")))) {
                     return false;
                 }
                 continue;

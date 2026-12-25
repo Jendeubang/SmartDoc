@@ -13,8 +13,12 @@ import com.javaee.documentservice.service.DocumentAccessService;
 import com.javaee.documentservice.service.DocumentContentService;
 import com.javaee.documentservice.service.DocumentGovernanceService;
 import com.javaee.documentservice.service.DocumentService;
+import com.javaee.documentservice.service.KbFolderService;
+import com.javaee.documentservice.security.RequestUserContext;
+import com.javaee.documentservice.util.DocumentHashUtil;
 import com.javaee.documentservice.util.DocumentParserUtil;
 import com.javaee.documentservice.vo.DocumentVO;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -57,6 +61,12 @@ public class DocumentServiceImpl implements DocumentService {
     @Autowired
     private DocumentGovernanceService governanceService;
 
+    @Autowired(required = false)
+    private KbFolderService kbFolderService;
+
+    @Autowired(required = false)
+    private RequestUserContext requestUserContext;
+
     @Autowired
     private FileServiceClient fileServiceClient;
 
@@ -81,6 +91,18 @@ public class DocumentServiceImpl implements DocumentService {
         if (existing != null) {
             return overwriteUploadedDocument(existing, dto, userId);
         }
+
+        // SHA-256 去重：优先使用客户端上传前计算的原始文件哈希，若为空则对在线正文计算哈希
+        String precomputedHash = blankToNull(dto.getContentHash());
+        if (precomputedHash == null && dto.getContent() != null && !dto.getContent().isBlank()) {
+            precomputedHash = DocumentHashUtil.sha256Text(dto.getContent());
+        }
+        if (precomputedHash != null && !Boolean.TRUE.equals(dto.getOverwrite())) {
+            Document dup = findDuplicateByHash(dto.getKnowledgeBaseId(), precomputedHash);
+            if (dup != null) {
+                throw new BusinessException("检测到重复文档：当前知识库已存在内容完全一致的《" + dup.getTitle() + "》（SHA-256 去重拦截）");
+            }
+        }
         Document document = new Document();
         document.setTitle(dto.getTitle());
         document.setFileId(dto.getFileId());
@@ -96,6 +118,8 @@ public class DocumentServiceImpl implements DocumentService {
         document.setParseStatus(dto.getFileId() == null || dto.getFileId().isBlank() ? "ready" : "parsing");
         document.setVersion(1);
         document.setCreatedBy(String.valueOf(userId));
+        document.setSourceUrl(blankToNull(dto.getSourceUrl()));
+        document.setContentHash(precomputedHash);
         document.setCreateTime(LocalDateTime.now());
         document.setUpdateTime(LocalDateTime.now());
 
@@ -123,6 +147,16 @@ public class DocumentServiceImpl implements DocumentService {
                 byte[] fileContent = fileResponse.getBody();
                 
                 if (fileContent != null && fileContent.length > 0) {
+                    if (document.getContentHash() == null) {
+                        String fileHash = DocumentHashUtil.sha256Bytes(fileContent);
+                        if (fileHash != null && !Boolean.TRUE.equals(dto.getOverwrite())) {
+                            Document dup = findDuplicateByHash(dto.getKnowledgeBaseId(), fileHash);
+                            if (dup != null && !dup.getId().equals(document.getId())) {
+                                throw new BusinessException("检测到重复文档：当前知识库已存在内容完全一致的《" + dup.getTitle() + "》（SHA-256 去重拦截）");
+                            }
+                        }
+                        document.setContentHash(fileHash);
+                    }
                     // 使用Apache POI解析文档
                     content = DocumentParserUtil.parseDocument(fileContent, fileName);
                     log.info("文档解析成功: fileId={}, fileName={}, contentLength={}", 
@@ -137,6 +171,9 @@ public class DocumentServiceImpl implements DocumentService {
         // 将解析后的内容存储到MinIO
         if (content != null && !content.isEmpty()) {
             try {
+                if (document.getContentHash() == null) {
+                    document.setContentHash(DocumentHashUtil.sha256Text(content));
+                }
                 documentContentService.saveContent(document.getId(), storageBucketName(document), content);
 
                 // 设置文档摘要和关键词
@@ -178,6 +215,18 @@ public class DocumentServiceImpl implements DocumentService {
     private DocumentVO overwriteUploadedDocument(Document document, DocumentCreateDTO dto, Long userId) {
         documentAccessService.assertCanWrite(document, userId);
         if (dto.getFileId() == null || dto.getFileId().isBlank()) {
+            if (dto.getContent() != null) {
+                DocumentUpdateDTO updateDto = new DocumentUpdateDTO();
+                updateDto.setTitle(dto.getTitle());
+                updateDto.setContent(dto.getContent());
+                updateDto.setCategory(dto.getCategory());
+                updateDto.setChangeLog(dto.getSourceUrl() != null ? "重新抓取网页覆盖更新" : "在线正文覆盖更新");
+                if (dto.getSourceUrl() != null && !dto.getSourceUrl().isBlank()) {
+                    document.setSourceUrl(dto.getSourceUrl().trim());
+                    documentMapper.updateById(document);
+                }
+                return update(document.getId(), updateDto, userId);
+            }
             throw new BusinessException("覆盖上传缺少文件标识");
         }
         document.setFileId(dto.getFileId());
@@ -212,8 +261,14 @@ public class DocumentServiceImpl implements DocumentService {
             throw new BusinessException("已发布或审核中的文档正文只读，请上传新版本并重新审核");
         }
         String currentContent = documentContentService.getContent(id, storageBucketName(document));
+        if (currentContent == null && document.getObjectName() != null && !document.getObjectName().isBlank()) {
+            currentContent = documentContentService.getContentByKey(document.getObjectName(), storageBucketName(document));
+        }
 
-        saveVersion(document, dto.getChangeLog(), currentContent);
+        // 若历史版本表缺少修改前版本的快照（兼容旧数据），先补录修改前快照
+        if (documentVersionMapper.selectByDocumentIdAndVersion(id, document.getVersion()) == null) {
+            saveVersion(document, "修改前自动快照", currentContent == null ? "" : currentContent);
+        }
 
         if (dto.getTitle() != null && !dto.getTitle().isBlank()) {
             document.setTitle(dto.getTitle());
@@ -238,8 +293,10 @@ public class DocumentServiceImpl implements DocumentService {
 
         documentMapper.updateById(document);
 
+        String savedContent = currentContent == null ? "" : currentContent;
         // 更新MinIO中的文档内容（使用数据库中的 objectName，兼容 fileId 映射）
         if (dto.getContent() != null) {
+            savedContent = dto.getContent();
             String contentKey = document.getObjectName();
             if (contentKey != null && !contentKey.isBlank()) {
                 documentContentService.saveContentByKey(contentKey, storageBucketName(document), dto.getContent());
@@ -247,10 +304,14 @@ public class DocumentServiceImpl implements DocumentService {
                 documentContentService.updateContent(id, storageBucketName(document), dto.getContent());
             }
             
-            // 更新摘要
+            // 更新摘要与哈希指纹
             document.setSummary(DocumentParserUtil.getSummary(dto.getContent(), 200));
+            document.setContentHash(DocumentHashUtil.sha256Text(dto.getContent()));
             documentMapper.updateById(document);
         }
+
+        String changeLog = (dto.getChangeLog() == null || dto.getChangeLog().isBlank()) ? "正文更新" : dto.getChangeLog();
+        saveVersion(document, changeLog, savedContent);
 
         DocumentVO vo = convertToVO(document);
         vo.setContent(dto.getContent());
@@ -322,9 +383,7 @@ public class DocumentServiceImpl implements DocumentService {
         if (document == null) {
             throw new BusinessException("文档不存在");
         }
-        if (!documentAccessService.isOwner(document, userId)) {
-            throw new BusinessException("只有文档创建者可以删除文档");
-        }
+        documentAccessService.assertCanDelete(document, userId);
 
         document.setStatus("deleted");
         document.setUpdateTime(LocalDateTime.now());
@@ -479,7 +538,13 @@ public class DocumentServiceImpl implements DocumentService {
      */
     @Override
     public List<DocumentVO> getByUserId(Long userId) {
-        List<Document> documents = documentMapper.selectAccessibleByUserId(userId);
+        boolean isAdmin = requestUserContext != null && requestUserContext.isAdmin();
+        List<Document> documents = isAdmin
+                ? documentMapper.selectByStatus("active")
+                : documentMapper.selectAccessibleByUserId(userId);
+        if (kbFolderService != null) {
+            documents = kbFolderService.filterAccessibleDocuments(documents, userId, isAdmin);
+        }
         return documents.stream().map(this::convertToVOWithoutContent).collect(Collectors.toList());
     }
 
@@ -491,7 +556,11 @@ public class DocumentServiceImpl implements DocumentService {
      */
     @Override
     public List<DocumentVO> search(DocumentQueryDTO dto, Long userId) {
+        boolean isAdmin = requestUserContext != null && requestUserContext.isAdmin();
         List<Document> documents = documentMapper.searchAccessible(userId, dto.getKeyword(), dto.getCategory());
+        if (kbFolderService != null) {
+            documents = kbFolderService.filterAccessibleDocuments(documents, userId, isAdmin);
+        }
         return documents.stream().map(this::convertToVOWithoutContent).collect(Collectors.toList());
     }
 
@@ -526,8 +595,8 @@ public class DocumentServiceImpl implements DocumentService {
             throw new BusinessException("文档不存在");
         }
         documentAccessService.assertCanWrite(document, userId);
-        if (governanceService.isContentLocked(documentId)) {
-            throw new BusinessException("已发布或审核中的文档正文只读，请上传新版本并重新审核");
+        if (governanceService.isInReview(documentId)) {
+            throw new BusinessException("文档正处于审批中，请先完成审批或驳回后再执行版本回滚");
         }
 
         DocumentVersion version = documentVersionMapper.selectByDocumentIdAndVersion(documentId, versionNumber);
@@ -535,25 +604,81 @@ public class DocumentServiceImpl implements DocumentService {
             throw new BusinessException("版本不存在");
         }
 
-        // 获取当前内容用于保存版本
-        String currentContent = documentContentService.getContent(documentId, storageBucketName(document));
-        saveVersion(document, "恢复到版本" + versionNumber, currentContent);
+        String objectKey = storageObjectName(document);
+        String bucket = storageBucketName(document);
+        // 若当前版本尚无历史快照，先落盘保存当前状态，确保可逆
+        if (documentVersionMapper.selectByDocumentIdAndVersion(documentId, document.getVersion()) == null) {
+            String currentContent = documentContentService.getContentByKey(objectKey, bucket);
+            if (currentContent == null) {
+                currentContent = documentContentService.getContent(documentId, bucket);
+            }
+            saveVersion(document, "回滚前自动快照", currentContent == null ? "" : currentContent);
+        }
 
-        document.setTitle(version.getTitle());
-        document.setSummary(version.getSummary());
+        String restoredContent = version.getContent() == null ? "" : version.getContent();
+        if (version.getTitle() != null && !version.getTitle().isBlank()) {
+            document.setTitle(version.getTitle());
+        }
+        document.setSummary(version.getSummary() != null ? version.getSummary() : DocumentParserUtil.getSummary(restoredContent, 200));
         document.setKeywords(version.getKeywords());
+        document.setContentHash(DocumentHashUtil.sha256Text(restoredContent));
         document.setVersion(document.getVersion() + 1);
         document.setUpdateTime(LocalDateTime.now());
 
         documentMapper.updateById(document);
 
-        // 恢复MinIO中的文档内容
-        documentContentService.updateContent(documentId, storageBucketName(document), version.getContent());
+        // 恢复MinIO中的文档内容（严格使用 storageObjectName，兼容文件上传与在线文本两种模式）
+        documentContentService.saveContentByKey(objectKey, bucket, restoredContent);
+        saveVersion(document, "回滚至版本 v" + versionNumber, restoredContent);
 
         DocumentVO vo = convertToVO(document);
-        // 从MinIO获取恢复后的内容
-        vo.setContent(version.getContent());
+        vo.setContent(restoredContent);
         return vo;
+    }
+
+    @Override
+    public java.util.Map<String, Object> checkDuplicate(String knowledgeBaseId, String contentHash, String title, Long userId) {
+        String kbId = (knowledgeBaseId == null || knowledgeBaseId.isBlank()) ? "default" : knowledgeBaseId.trim();
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("duplicate", false);
+        result.put("matchType", "none");
+        result.put("knowledgeBaseId", kbId);
+        result.put("contentHash", blankToNull(contentHash));
+
+        if (contentHash != null && !contentHash.isBlank()) {
+            Document byHash = findDuplicateByHash(kbId, contentHash.trim());
+            if (byHash != null) {
+                result.put("duplicate", true);
+                result.put("matchType", "hash");
+                result.put("existingDocId", byHash.getId());
+                result.put("existingTitle", byHash.getTitle());
+                return result;
+            }
+        }
+        if (title != null && !title.isBlank()) {
+            Document byTitle = documentMapper.selectOne(new LambdaQueryWrapper<Document>()
+                    .eq(Document::getStatus, "active")
+                    .eq(Document::getKnowledgeBaseId, kbId)
+                    .eq(Document::getTitle, title.trim())
+                    .last("LIMIT 1"));
+            if (byTitle != null) {
+                result.put("duplicate", true);
+                result.put("matchType", "title");
+                result.put("existingDocId", byTitle.getId());
+                result.put("existingTitle", byTitle.getTitle());
+            }
+        }
+        return result;
+    }
+
+    private Document findDuplicateByHash(String knowledgeBaseId, String contentHash) {
+        if (contentHash == null || contentHash.isBlank()) return null;
+        String kbId = (knowledgeBaseId == null || knowledgeBaseId.isBlank()) ? "default" : knowledgeBaseId.trim();
+        return documentMapper.selectOne(new LambdaQueryWrapper<Document>()
+                .eq(Document::getStatus, "active")
+                .eq(Document::getKnowledgeBaseId, kbId)
+                .eq(Document::getContentHash, contentHash.trim())
+                .last("LIMIT 1"));
     }
 
     /**
@@ -604,6 +729,8 @@ public class DocumentServiceImpl implements DocumentService {
         vo.setStatus(document.getStatus());
         vo.setParseStatus(document.getParseStatus());
         vo.setCreatedBy(document.getCreatedBy());
+        vo.setContentHash(document.getContentHash());
+        vo.setSourceUrl(document.getSourceUrl());
         vo.setCreateTime(document.getCreateTime());
         vo.setUpdateTime(document.getUpdateTime());
         return vo;

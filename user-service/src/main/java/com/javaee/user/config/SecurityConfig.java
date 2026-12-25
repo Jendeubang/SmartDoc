@@ -26,8 +26,11 @@ public class SecurityConfig extends BaseSecurityConfig {
         applyBaseSecurityConfig(http);
         http.authorizeHttpRequests(authorize -> authorize
                 .requestMatchers("/api/internal/**").permitAll()
-                .requestMatchers("/api/users/login", "/api/users/register", "/api/users/refresh",
-                        "/api/users/password/forgot", "/api/users/password/reset").permitAll()
+                .requestMatchers("/api/users/login", "/api/users/register", "/api/users/register-policy",
+                        "/api/users/refresh",
+                        "/api/users/password/forgot", "/api/users/password/reset",
+                        "/api/wecom/status", "/api/wecom/oauth/url", "/api/wecom/oauth/callback",
+                        "/api/system/branding").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/actuator/**", "/swagger-ui/**", "/swagger-ui.html",
                         "/v3/api-docs/**", "/v3/api-docs").hasRole("ADMIN")

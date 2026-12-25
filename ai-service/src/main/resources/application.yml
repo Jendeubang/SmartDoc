@@ -1,5 +1,10 @@
 server:
   port: 8083
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
 
 spring:
   application:
@@ -174,6 +179,11 @@ minio:
 document:
   service:
     url: ${DOCUMENT_SERVICE_URL:http://localhost:8084}
+
+# 文件服务配置
+file:
+  service:
+    url: ${FILE_SERVICE_URL:http://localhost:8082}
 
 # 日志配置
 logging:

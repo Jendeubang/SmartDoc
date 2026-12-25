@@ -94,12 +94,15 @@ public class DocumentGovernanceService {
     public Map<String, Object> findRecord(String documentId) {
         List<Map<String, Object>> rows = jdbc.query("""
                 SELECT g.*, d.title, d.user_id, d.knowledge_base_id AS document_kb_id,
+                       d.folder_id AS folder_id, f.name AS folder_name,
                        d.status AS document_status, k.name AS kb_name,
                        k.review_required, k.sensitivity_level,
-                       u.username AS owner_name, r.username AS reviewer_name
+                       COALESCE(NULLIF(u.nickname,''), u.username) AS owner_name,
+                       COALESCE(NULLIF(r.nickname,''), r.username) AS reviewer_name
                 FROM document_governance g
                 JOIN document d ON d.id=g.document_id
                 LEFT JOIN knowledge_base k ON k.id=COALESCE(d.knowledge_base_id, g.knowledge_base_id)
+                LEFT JOIN kb_folder f ON f.id=d.folder_id
                 LEFT JOIN `user` u ON u.id=g.owner_user_id
                 LEFT JOIN `user` r ON r.id=g.reviewed_by
                 WHERE g.document_id=?
@@ -130,6 +133,8 @@ public class DocumentGovernanceService {
         row.put("createdAt", rs.getTimestamp("created_at"));
         row.put("updatedAt", rs.getTimestamp("updated_at"));
         row.put("title", rs.getString("title"));
+        row.put("folderId", rs.getString("folder_id"));
+        row.put("folderName", rs.getString("folder_name"));
         row.put("kbName", rs.getString("kb_name"));
         row.put("reviewRequired", rs.getBoolean("review_required"));
         row.put("sensitivityLevel", rs.getString("sensitivity_level"));
@@ -141,6 +146,17 @@ public class DocumentGovernanceService {
 
     public List<Map<String, Object>> ledger(Long userId, boolean admin, String kbId,
                                             String status, Integer expiringDays) {
+        try {
+            Integer missing = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM document d
+                    LEFT JOIN document_governance g ON g.document_id=d.id
+                    WHERE d.status='active' AND g.document_id IS NULL
+                    """, Integer.class);
+            if (missing != null && missing > 0) {
+                backfillMissingDocuments();
+            }
+        } catch (Exception ignored) { }
+
         Set<String> allowed = new HashSet<>();
         if (!admin) {
             for (Document document : documentMapper.selectAccessibleByUserId(userId)) allowed.add(document.getId());
@@ -148,11 +164,14 @@ public class DocumentGovernanceService {
         }
         StringBuilder sql = new StringBuilder("""
                 SELECT g.*, d.title, d.knowledge_base_id AS document_kb_id, d.status AS document_status,
+                       d.folder_id AS folder_id, f.name AS folder_name,
                        k.name AS kb_name, k.review_required, k.sensitivity_level,
-                       u.username AS owner_name, r.username AS reviewer_name
+                       COALESCE(NULLIF(u.nickname,''), u.username) AS owner_name,
+                       COALESCE(NULLIF(r.nickname,''), r.username) AS reviewer_name
                 FROM document_governance g
                 JOIN document d ON d.id=g.document_id
                 LEFT JOIN knowledge_base k ON k.id=COALESCE(d.knowledge_base_id, g.knowledge_base_id)
+                LEFT JOIN kb_folder f ON f.id=d.folder_id
                 LEFT JOIN `user` u ON u.id=g.owner_user_id
                 LEFT JOIN `user` r ON r.id=g.reviewed_by
                 WHERE d.status='active'
@@ -202,11 +221,115 @@ public class DocumentGovernanceService {
         return requireRecord(documentId);
     }
 
+    /**
+     * 将历史存量/未登记治理记录的 active 文档自动补录到 document_governance 台账。
+     */
+    @Transactional
+    public int backfillMissingDocuments() {
+        List<String> missingIds = jdbc.query("""
+                SELECT d.id FROM document d
+                LEFT JOIN document_governance g ON g.document_id=d.id
+                WHERE d.status='active' AND g.document_id IS NULL
+                """, (rs, n) -> rs.getString("id"));
+        int count = 0;
+        for (String docId : missingIds) {
+            if (initializeDocument(docId) != null) count++;
+        }
+        return count;
+    }
+
+    /**
+     * 批量流转文档治理状态（如批量提交审核、批量通过发布、批量驳回、批量停用/归档）。
+     */
+    public Map<String, Object> batchTransition(List<String> documentIds, String action, Map<String, Object> body,
+                                               Long userId, boolean admin) {
+        if (documentIds == null || documentIds.isEmpty()) throw new BusinessException("请至少选择一份文档");
+        Map<String, Object> effectiveBody = new LinkedHashMap<>(body == null ? Map.of() : body);
+        if ("approve".equals(action) && text(effectiveBody.get("effectiveFrom")) == null) {
+            effectiveBody.put("effectiveFrom", LocalDate.now().toString());
+        }
+        List<String> succeeded = new ArrayList<>();
+        List<Map<String, String>> failed = new ArrayList<>();
+        for (String docId : documentIds) {
+            try {
+                transition(docId, action, effectiveBody, userId, admin);
+                succeeded.add(docId);
+            } catch (Exception e) {
+                failed.add(Map.of("documentId", docId, "error", e.getMessage() == null ? "操作失败" : e.getMessage()));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("succeeded", succeeded);
+        out.put("failed", failed);
+        out.put("succeededCount", succeeded.size());
+        out.put("failedCount", failed.size());
+        return out;
+    }
+
+    /**
+     * 批量指派责任人（支持按勾选文档列表，或按知识库 + 可选文件夹一键批量指派）。
+     */
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> batchAssignOwner(Map<String, Object> body, Long userId, boolean admin) {
+        if (body == null) throw new BusinessException("请求参数不能为空");
+        Long ownerUserId = body.get("ownerUserId") == null || String.valueOf(body.get("ownerUserId")).isBlank()
+                ? null : Long.valueOf(String.valueOf(body.get("ownerUserId")).trim());
+
+        List<String> targetDocIds = new ArrayList<>();
+        if (body.get("documentIds") instanceof List<?> list && !list.isEmpty()) {
+            for (Object item : list) {
+                if (item != null && !String.valueOf(item).isBlank()) targetDocIds.add(String.valueOf(item).trim());
+            }
+        } else if (body.get("knowledgeBaseId") != null && !String.valueOf(body.get("knowledgeBaseId")).isBlank()) {
+            String kbId = String.valueOf(body.get("knowledgeBaseId")).trim();
+            String folderId = body.get("folderId") == null ? "" : String.valueOf(body.get("folderId")).trim();
+            Map<String, Object> kb = knowledgeBases.getAccessible(kbId, userId, admin);
+            if (!admin && !Boolean.TRUE.equals(kb.get("canManage"))) {
+                throw new BusinessException("只有该知识库的负责人/管理人或系统管理员可按目录批量指派责任人");
+            }
+            backfillMissingDocuments();
+            if ("__ROOT__".equals(folderId)) {
+                targetDocIds.addAll(jdbc.query(
+                        "SELECT id FROM document WHERE status='active' AND knowledge_base_id=? AND (folder_id IS NULL OR folder_id='')",
+                        (rs, n) -> rs.getString("id"), kbId));
+            } else if (!folderId.isEmpty()) {
+                targetDocIds.addAll(jdbc.query(
+                        "SELECT id FROM document WHERE status='active' AND knowledge_base_id=? AND folder_id=?",
+                        (rs, n) -> rs.getString("id"), kbId, folderId));
+            } else {
+                targetDocIds.addAll(jdbc.query(
+                        "SELECT id FROM document WHERE status='active' AND knowledge_base_id=?",
+                        (rs, n) -> rs.getString("id"), kbId));
+            }
+        }
+
+        if (targetDocIds.isEmpty()) {
+            return Map.of("updatedCount", 0, "documentIds", List.of());
+        }
+        int updated = 0;
+        for (String docId : targetDocIds) {
+            Map<String, Object> rec = findRecord(docId);
+            if (rec == null) rec = initializeDocument(docId);
+            if (rec == null) continue;
+            assertManager(docId, rec, userId, admin);
+            updated += jdbc.update(
+                    "UPDATE document_governance SET owner_user_id=?, updated_at=NOW() WHERE document_id=?",
+                    ownerUserId, docId);
+        }
+        return Map.of("updatedCount", updated, "documentIds", targetDocIds);
+    }
+
     @Transactional
     public Map<String, Object> transition(String documentId, String action, Map<String, Object> body,
                                           Long userId, boolean admin) {
         Map<String, Object> row = requireRecord(documentId);
-        assertManager(documentId, row, userId, admin);
+        if ("approve".equals(action) || "reject".equals(action)
+                || "expire".equals(action) || "deactivate".equals(action) || "archive".equals(action)) {
+            assertReviewer(row, userId, admin);
+        } else {
+            assertManager(documentId, row, userId, admin);
+        }
         String from = String.valueOf(row.get("status"));
         String to = NEXT.get(from + "|" + action);
         if (to == null) throw new BusinessException("当前状态不允许执行该操作");
@@ -254,20 +377,42 @@ public class DocumentGovernanceService {
     }
 
     /**
-     * Published and in-review documents cannot have their body replaced. Drafts
-     * may be edited; a new version is uploaded for any other state.
+     * In-review documents and published documents inside review-required KBs
+     * cannot have their body replaced directly. Drafts and non-review KBs remain
+     * directly editable so version history, diff, and rollback work smoothly.
      */
     public boolean isContentLocked(String documentId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT g.status, COALESCE(k.review_required, 0) AS review_required
+                FROM document_governance g
+                LEFT JOIN knowledge_base k ON k.id = g.knowledge_base_id
+                WHERE g.document_id = ?
+                """, documentId);
+        if (rows.isEmpty()) return false;
+        String status = String.valueOf(rows.get(0).get("status"));
+        if ("in_review".equals(status)) return true;
+        boolean reviewRequired = rows.get(0).get("review_required") instanceof Number n
+                ? n.intValue() != 0
+                : Boolean.TRUE.equals(rows.get(0).get("review_required"));
+        return reviewRequired && !"draft".equals(status);
+    }
+
+    public boolean isInReview(String documentId) {
         List<String> values = jdbc.query("SELECT status FROM document_governance WHERE document_id=?", (rs, n) -> rs.getString(1), documentId);
-        return !values.isEmpty() && !"draft".equals(values.get(0));
+        return !values.isEmpty() && "in_review".equals(values.get(0));
     }
 
     public List<String> filterRetrievableIds(List<String> documentIds) {
         if (documentIds == null || documentIds.isEmpty()) return List.of();
         Map<String, Map<String, Object>> rows = new HashMap<>();
-        for (Map<String, Object> row : jdbc.queryForList(
-                "SELECT document_id, status, effective_from, effective_to FROM document_governance")) {
-            rows.put(String.valueOf(row.get("document_id")), row);
+        int batchSize = 500;
+        for (int start = 0; start < documentIds.size(); start += batchSize) {
+            List<String> batch = documentIds.subList(start, Math.min(documentIds.size(), start + batchSize));
+            String placeholders = String.join(",", java.util.Collections.nCopies(batch.size(), "?"));
+            String sql = "SELECT document_id, status, effective_from, effective_to FROM document_governance WHERE document_id IN (" + placeholders + ")";
+            for (Map<String, Object> row : jdbc.queryForList(sql, batch.toArray())) {
+                rows.put(String.valueOf(row.get("document_id")), row);
+            }
         }
         LocalDate today = LocalDate.now();
         List<String> out = new ArrayList<>();
@@ -330,13 +475,25 @@ public class DocumentGovernanceService {
         return row;
     }
 
+    private void assertReviewer(Map<String, Object> row, Long userId, boolean admin) {
+        if (admin) return;
+        String kbId = String.valueOf(row.get("knowledgeBaseId"));
+        if (knowledgeBases.canReview(kbId, userId, false)) return;
+        throw new BusinessException("只有该知识库指定的审核人、负责人（Owner）或系统管理员可以执行审核与状态变更");
+    }
+
     private void assertManager(String documentId, Map<String, Object> row, Long userId, boolean admin) {
         if (admin) return;
         Document document = documentMapper.selectById(documentId);
         if (document != null && userId.equals(document.getUserId())) return;
-        Map<String, Object> kb = knowledgeBases.getAny(String.valueOf(row.get("knowledgeBaseId")));
-        if (kb != null && userId.equals(kb.get("ownerUserId"))) return;
-        throw new BusinessException("只有文档所有者、知识库所有者或管理员可以操作治理状态");
+        String kbId = String.valueOf(row.get("knowledgeBaseId"));
+        Map<String, Object> kb = knowledgeBases.getAny(kbId);
+        if (kb != null && (String.valueOf(userId).equals(String.valueOf(kb.get("ownerUserId")))
+                || knowledgeBases.canReview(kbId, userId, false)
+                || knowledgeBases.canManage(kb, userId, false, null))) {
+            return;
+        }
+        throw new BusinessException("只有文档创建者、知识库负责人、管理员或审核人可以操作治理状态");
     }
 
     private void supersedeOtherPublished(String documentId, String kbId, String docNo, LocalDateTime now) {

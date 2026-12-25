@@ -4,9 +4,7 @@
       <button class="back-button" type="button" @click="router.push('/profile')">‹ 返回个人信息</button>
       <section class="settings-card">
         <header class="settings-header">
-          <p class="eyebrow">MODEL CONNECTIONS</p>
           <h1>模型配置</h1>
-          <p>可以填写自己的 DeepSeek、DashScope 或 OpenAI API Key。密钥会在服务端加密保存，页面不会再次显示明文。</p>
         </header>
 
         <div class="settings-body">
@@ -128,26 +126,26 @@ onMounted(loadCredentials)
 </script>
 
 <style scoped>
-.settings-page { min-height: 100vh; padding: 42px 24px; background: radial-gradient(circle at 90% 0%, #eaf1eb 0, transparent 31%), #f7f8f5; color: #334139; }
+.settings-page { min-height: 100vh; padding: 42px 24px; background: radial-gradient(circle at 90% 0%, #e9f5fc 0, transparent 31%), #f7f8f5; color: #102a43; }
 .settings-shell { width: min(900px, 100%); margin: 0 auto; }
-.back-button { border: 0; padding: 8px 3px; color: #527461; background: transparent; cursor: pointer; font-size: 14px; }
-.settings-card { margin-top: 17px; overflow: hidden; border: 1px solid #dce6de; border-radius: 22px; background: rgba(255,255,255,.95); box-shadow: 0 18px 45px rgba(57,83,63,.1); }
-.settings-header { padding: 38px 48px 30px; background: linear-gradient(118deg,#edf4ed,#fbfcfa 68%); border-bottom: 1px solid #e2ebe3; }
-.eyebrow { margin: 0 0 10px; color: #6c9277; font-size: 11px; font-weight: 700; letter-spacing: .16em; }
-.settings-header h1 { margin: 0; color: #355441; font-size: 28px; }
-.settings-header p:last-child { margin: 10px 0 0; color: #728176; font-size: 14px; line-height: 1.7; }
+.back-button { border: 0; padding: 8px 3px; color: #3a546c; background: transparent; cursor: pointer; font-size: 14px; }
+.settings-card { margin-top: 17px; overflow: hidden; border: 1px solid #e1f2fa; border-radius: 22px; background: rgba(255,255,255,.95); box-shadow: 0 18px 45px rgba(14, 116, 184, .1); }
+.settings-header { padding: 38px 48px 30px; background: linear-gradient(118deg,#e9f5fc,#fbfcfa 68%); border-bottom: 1px solid #e1f2fa; }
+.eyebrow { margin: 0 0 10px; color: #526a7e; font-size: 11px; font-weight: 700; letter-spacing: .16em; }
+.settings-header h1 { margin: 0; color: #0d4772; font-size: 28px; }
+.settings-header p:last-child { margin: 10px 0 0; color: #526a7e; font-size: 14px; line-height: 1.7; }
 .settings-body { padding: 28px 48px 44px; }
 .credential-form { margin-top: 24px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.hint { margin-top: 6px; color: #89978c; font-size: 12px; }
+.hint { margin-top: 6px; color: #8299ab; font-size: 12px; }
 .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .actions-spacer { flex: 1; }
-.saved-title { display: flex; align-items: center; justify-content: space-between; margin-top: 34px; padding-bottom: 12px; border-bottom: 1px solid #e6ede7; color: #46614e; font-weight: 700; }
+.saved-title { display: flex; align-items: center; justify-content: space-between; margin-top: 34px; padding-bottom: 12px; border-bottom: 1px solid #e1f2fa; color: #1d3b55; font-weight: 700; }
 .credential-list { display: grid; gap: 10px; margin-top: 13px; }
-.credential-item { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 15px 16px; border: 1px solid #e3ebe4; border-radius: 13px; background: #fbfdfb; }
-.credential-name { color: #385542; font-weight: 650; }
-.credential-meta { margin-top: 5px; color: #88958b; font-size: 12px; word-break: break-all; }
+.credential-item { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 15px 16px; border: 1px solid #e1f2fa; border-radius: 13px; background: #fbfdfb; }
+.credential-name { color: #0d4772; font-weight: 650; }
+.credential-meta { margin-top: 5px; color: #526a7e; font-size: 12px; word-break: break-all; }
 .credential-actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.form-actions :deep(.el-button--primary) { border-color: #6c9277; background: #6c9277; }
+.form-actions :deep(.el-button--primary) { border-color: #526a7e; background: #526a7e; }
 @media (max-width: 660px) { .settings-page { padding: 24px 14px; } .settings-header,.settings-body { padding-left: 24px; padding-right: 24px; } .form-grid { grid-template-columns: 1fr; gap: 0; } .credential-item { align-items: flex-start; flex-direction: column; } }
 </style>

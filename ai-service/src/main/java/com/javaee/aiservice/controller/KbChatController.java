@@ -3,7 +3,9 @@ package com.javaee.aiservice.controller;
 import com.javaee.aiservice.security.RequestUserContext;
 import com.javaee.aiservice.service.KbChatService;
 import com.javaee.common.model.Result;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.Map;
@@ -43,5 +45,10 @@ public class KbChatController {
     @PostMapping("/ask")
     public Result<Map<String, Object>> ask(@RequestBody Map<String, Object> body) {
         return Result.success(chat.ask(body, Long.valueOf(users.getRequiredUserId())));
+    }
+
+    @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter askStream(@RequestBody Map<String, Object> body) {
+        return chat.askStream(body, Long.valueOf(users.getRequiredUserId()));
     }
 }

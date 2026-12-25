@@ -17,7 +17,8 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: doc_ai
-    command: --max-connections=500 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      TZ: Asia/Shanghai
+    command: --max-connections=500 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00
     volumes:
       - mysql-data:/var/lib/mysql
       - ./init-db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -151,6 +152,11 @@ services:
       SMARTDOC_BOOTSTRAP_ADMIN_PASSWORD: ${SMARTDOC_BOOTSTRAP_ADMIN_PASSWORD:-}
       SMARTDOC_BOOTSTRAP_ADMIN_EMAIL: ${SMARTDOC_BOOTSTRAP_ADMIN_EMAIL:-}
       SMARTDOC_BOOTSTRAP_ADMIN_PHONE: ${SMARTDOC_BOOTSTRAP_ADMIN_PHONE:-}
+      SMARTDOC_BRAND_NAME: ${SMARTDOC_BRAND_NAME:-SmartDoc}
+      SMARTDOC_BRAND_SUBTITLE: ${SMARTDOC_BRAND_SUBTITLE:-企业知识中台}
+      SMARTDOC_BRAND_PAGE_TITLE: ${SMARTDOC_BRAND_PAGE_TITLE:-SmartDoc 企业知识中台}
+      SMARTDOC_BRAND_LOGO_URL: ${SMARTDOC_BRAND_LOGO_URL:-}
+      SMARTDOC_EDITION: ${SMARTDOC_EDITION:-enterprise}
     expose:
       - "8081"
     deploy:
@@ -214,6 +220,8 @@ services:
       dockerfile: Dockerfile
     container_name: docai-ai
     restart: always
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       mysql:
         condition: service_healthy
@@ -252,7 +260,10 @@ services:
       DASHSCOPE_EMBEDDING_DIMENSIONS: ${DASHSCOPE_EMBEDDING_DIMENSIONS:-1536}
       DASHSCOPE_ASR_BASE_URL: ${DASHSCOPE_ASR_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
       DASHSCOPE_ASR_MODEL: ${DASHSCOPE_ASR_MODEL:-qwen3-asr-flash}
+      SMARTDOC_LOCAL_ASR_ENABLED: ${SMARTDOC_LOCAL_ASR_ENABLED:-false}
+      SMARTDOC_LOCAL_ASR_URL: ${SMARTDOC_LOCAL_ASR_URL:-http://asr:9000/v1/audio/transcriptions}
       DOCUMENT_SERVICE_URL: http://document-service:8084
+      FILE_SERVICE_URL: http://file-service:8082
       # 禁用 Nacos
       SPRING_CLOUD_NACOS_DISCOVERY_ENABLED: "false"
       SPRING_CLOUD_NACOS_CONFIG_ENABLED: "false"
@@ -301,6 +312,7 @@ services:
       FILE_SERVICE_URL: http://file-service:8082
       # 用户服务地址（用于校验协作者）
       USER_SERVICE_URL: http://user-service:8081
+      AI_SERVICE_URL: http://ai-service:8083
       # 禁用 Nacos
       SPRING_CLOUD_NACOS_DISCOVERY_ENABLED: "false"
       JWT_KEYS: ${JWT_KEYS}

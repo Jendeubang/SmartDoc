@@ -20,6 +20,7 @@
     <select id="selectByDocumentIdAndVersion" resultType="com.javaee.documentservice.entity.DocumentVersion">
         SELECT * FROM document_version 
         WHERE document_id = #{documentId} AND version_number = #{versionNumber}
+        ORDER BY create_time DESC
         LIMIT 1
     </select>
 

@@ -7,6 +7,8 @@ import com.javaee.user.dto.*;
 import com.javaee.user.entity.User;
 import com.javaee.user.service.UserService;
 import com.javaee.user.vo.*;
+import com.javaee.user.wecom.WeComSyncService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.BeanUtils;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,7 +22,16 @@ import java.util.Map;
 @RequestMapping("/api/users")
 public class UserController {
     private final UserService users;
+
+    @Autowired(required = false)
+    private WeComSyncService weComSyncService;
+
     public UserController(UserService users) { this.users = users; }
+
+    @GetMapping("/register-policy")
+    public Result<Map<String, Object>> registerPolicy() {
+        return Result.success(users.getRegistrationPolicy());
+    }
 
     @PostMapping("/login")
     public Result<LoginVO> login(@RequestBody LoginDTO dto) { return Result.success(users.login(dto)); }
@@ -34,6 +45,12 @@ public class UserController {
     @PutMapping("/profile")
     public Result<UserVO> updateProfile(@RequestBody UserProfileUpdateDTO dto) {
         return Result.success(users.updateProfile(currentUserId(), dto));
+    }
+
+    @PostMapping("/profile/sync-wecom")
+    public Result<Map<String, Object>> syncWeComProfile() {
+        if (weComSyncService == null) throw new BusinessException("企业微信同步服务未启用");
+        return Result.success(weComSyncService.syncSingleUserProfile(currentUserId()));
     }
 
     @GetMapping("/lookup")
@@ -65,6 +82,18 @@ public class UserController {
     @PostMapping("/{id}/force-logout")
     public Result<Void> forceLogout(@PathVariable Long id) {
         users.forceLogout(currentUserId(), id); return Result.success();
+    }
+
+    @GetMapping("/admin/accounts")
+    public Result<List<Map<String, Object>>> listAdminAccounts() {
+        return Result.success(users.listAdminAccounts(currentUserId()));
+    }
+
+    @PutMapping("/admin/accounts/{id}/status")
+    public Result<Map<String, Object>> updateAccountStatus(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Object raw = body == null ? null : body.get("status");
+        int status = raw instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(raw));
+        return Result.success(users.updateAccountStatus(currentUserId(), id, status));
     }
 
     @PostMapping("/password/forgot")

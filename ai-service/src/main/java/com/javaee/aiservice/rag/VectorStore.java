@@ -62,6 +62,7 @@ public class VectorStore {
         try {
             Map<String, Object> enrichedMetadata = new HashMap<>(metadata);
             enrichedMetadata.put("id", id);
+            enrichedMetadata.put("vectorSpace", "cloud");
             Document document = new Document(id, content, enrichedMetadata);
             springAiVectorStore.add(List.of(document));
             indexInMemory(id, content, enrichedMetadata);
@@ -70,6 +71,55 @@ public class VectorStore {
             log.error("文档存储失败", e);
             throw new RuntimeException("文档存储失败: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Store a local-only embedding strictly in local HNSW/Redis snapshot space ("local").
+     * Never calls Spring AI cloud VectorStore or cloud EmbeddingModel.
+     */
+    public void storeLocal(String id, String content, Map<String, Object> metadata, float[] localVector) {
+        if (hnswIndexManager == null || localVector == null || localVector.length == 0) {
+            log.warn("本地向量索引未就绪或向量为空，跳过本地存储: id={}", id);
+            return;
+        }
+        Map<String, Object> enriched = new HashMap<>(metadata == null ? Collections.emptyMap() : metadata);
+        enriched.put("id", id);
+        enriched.put("vectorSpace", "local");
+        enriched.put("localOnly", true);
+        if (content != null) {
+            enriched.put("content", content);
+        }
+        hnswIndexManager.upsert(id, localVector, enriched);
+        log.info("本地向量存储成功: id={}, dim={}", id, localVector.length);
+    }
+
+    /**
+     * Search strictly in the local vector space ("local") using a locally computed vector.
+     * Never falls back to Spring AI cloud VectorStore.
+     */
+    public List<Map<String, Object>> searchLocal(float[] queryVector, int topK, Map<String, Object> filters) {
+        if (hnswIndexManager == null || queryVector == null || queryVector.length == 0) {
+            return Collections.emptyList();
+        }
+        return hnswIndexManager.searchInSpace(queryVector, topK, filters, "local").orElse(Collections.emptyList());
+    }
+
+    /**
+     * Remove cloud vectors for a knowledge base when upgrading it to SENSITIVE/RESTRICTED.
+     */
+    public int purgeCloudVectors(String knowledgeBaseId, List<String> vectorIds) {
+        int removed = 0;
+        if (hnswIndexManager != null) {
+            removed += hnswIndexManager.removeByKnowledgeBase(knowledgeBaseId, "cloud");
+        }
+        if (springAiVectorStore != null && vectorIds != null && !vectorIds.isEmpty()) {
+            try {
+                springAiVectorStore.delete(vectorIds);
+            } catch (Exception e) {
+                log.warn("清理云端 RedisVectorStore 向量失败: kbId={}, error={}", knowledgeBaseId, e.getMessage());
+            }
+        }
+        return removed;
     }
 
     public List<Map<String, Object>> search(float[] queryVector, int topK) {
@@ -96,8 +146,8 @@ public class VectorStore {
         // 优先使用进程内 HNSW；索引未就绪、维度不一致或运行时异常时回退到 RedisVectorStore。
         if (hnswIndexManager != null && documentVectorizer != null && hnswIndexManager.isReady()) {
             try {
-                Optional<List<Map<String, Object>>> hnswResults = hnswIndexManager.search(
-                        documentVectorizer.vectorize(queryText), topK, filters);
+                Optional<List<Map<String, Object>>> hnswResults = hnswIndexManager.searchInSpace(
+                        documentVectorizer.vectorize(queryText), topK, filters, "cloud");
                 if (hnswResults.isPresent()) {
                     log.info("HNSW 搜索完成，找到{}个结果", hnswResults.get().size());
                     return hnswResults.get();

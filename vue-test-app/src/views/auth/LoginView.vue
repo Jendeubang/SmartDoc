@@ -1,7 +1,10 @@
 <template>
   <div class="auth-bg">
     <el-card class="auth-card" shadow="hover">
-      <div class="logo">SmartDoc 文档智能处理平台</div>
+      <div class="logo">
+        <img :src="branding.logoUrl || '/smartdoc-icon.png'" :alt="branding.brandName" style="height:30px;width:30px;vertical-align:middle;margin-right:8px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid #e3eef4;padding:2px;" />
+        {{ branding.brandName }} {{ branding.subtitle }}
+      </div>
       <h2 class="title">欢迎回来</h2>
       <el-form :model="form" label-position="top">
         <el-form-item label="昵称">
@@ -12,6 +15,7 @@
         </el-form-item>
         <div class="forgot-row"><button type="button" class="text-button" @click="forgotVisible = true">忘记密码？</button></div>
         <el-button type="primary" class="submit-btn" size="large" @click="handleLogin" :loading="loading">登录</el-button>
+        <el-button v-if="wecomQrAvailable" class="wecom-btn" size="large" :loading="wecomLoading" @click="handleWeComLogin">企业微信扫码登录</el-button>
         <div class="footer-text"><router-link to="/register">没有账号？免费注册</router-link></div>
       </el-form>
     </el-card>
@@ -28,18 +32,41 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { userApi } from '../../api/user'
+import { wecomApi } from '../../api/wecom'
+import { useBranding } from '../../utils/branding'
 import { STORAGE_KEYS } from '../../constants'
+
+const branding = useBranding()
 
 const router = useRouter()
 const loading = ref(false)
+const wecomLoading = ref(false)
+const wecomQrAvailable = ref(false)
 const sending = ref(false)
 const forgotVisible = ref(false)
 const forgotAccount = ref('')
 const form = ref({ username: '', password: '' })
+
+onMounted(async () => {
+  try {
+    const res = await wecomApi.status()
+    wecomQrAvailable.value = Boolean(res?.data?.qrAvailable)
+  } catch (_) { wecomQrAvailable.value = false }
+})
+
+const handleWeComLogin = async () => {
+  wecomLoading.value = true
+  try {
+    const res = await wecomApi.oauthUrl('qr', '/dashboard')
+    if (res?.data?.authUrl) {
+      window.location.href = res.data.authUrl
+    }
+  } finally { wecomLoading.value = false }
+}
 
 const handleLogin = async () => {
   if (!form.value.username || !form.value.password) return ElMessage.warning('请填写完整的昵称和密码')
@@ -55,6 +82,11 @@ const handleLogin = async () => {
     if (user.id) localStorage.setItem('userId', user.id)
     localStorage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(user))
     if (user.username) localStorage.setItem('userName', user.username)
+    if (loginData.weakPassword) {
+      localStorage.setItem('smartdoc_weak_pwd_warn', '1')
+    } else {
+      localStorage.removeItem('smartdoc_weak_pwd_warn')
+    }
     ElMessage.success('登录成功')
     router.push('/dashboard')
   } finally {
@@ -83,6 +115,7 @@ const sendResetMail = async () => {
 .forgot-row { display: flex; justify-content: flex-end; margin-top: -8px; }
 .text-button { border: 0; background: transparent; color: #8879a4; cursor: pointer; padding: 0; }
 .submit-btn { width: 100%; margin-top: 14px; font-weight: 700; }
+.wecom-btn { width: 100%; margin: 10px 0 0 !important; border-color: #0b5e96; color: #0b5e96; }
 .footer-text { text-align: center; margin-top: 15px; font-size: 14px; }
 .footer-text a { color: #8879a4; text-decoration: none; }
 .dialog-tip { color: #7c7485; margin-top: 0; }

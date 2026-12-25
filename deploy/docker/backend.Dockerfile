@@ -8,8 +8,8 @@ ARG SERVICE_MODULE
 WORKDIR /workspace
 COPY . .
 
-# Compile only the selected service and its shared Maven modules.
-RUN mvn -B -DskipTests -Dcheckstyle.skip=true -pl "${SERVICE_MODULE}" -am package
+# Compile only the selected service and its shared Maven modules (with BuildKit Maven cache).
+RUN --mount=type=cache,target=/root/.m2 mvn -B -DskipTests -Dcheckstyle.skip=true -pl "${SERVICE_MODULE}" -am package
 
 FROM eclipse-temurin:17-jre AS runtime-base
 

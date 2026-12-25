@@ -19,6 +19,7 @@ import java.util.Set;
 @Service
 public class PermissionAwareRagService {
     static final String ALLOWED_DOCUMENT_IDS_FILTER = "__allowedDocumentIds";
+    static final String ALLOWED_KB_IDS_FILTER = "__allowedKnowledgeBaseIds";
 
     private final KnowledgeBase knowledgeBase;
     private final DocumentServiceClient documents;
@@ -69,14 +70,72 @@ public class PermissionAwareRagService {
     }
 
     /**
-     * Local-only retrieval for sensitive knowledge bases. The path deliberately
-     * avoids VectorStore (and therefore cloud embedding) and the cloud reranker.
+     * Local-only hybrid retrieval for sensitive knowledge bases:
+     * local Ollama embedding (bge-m3) + local BM25 via RRF, never touching cloud embedding/rerank.
      */
     public List<Map<String, Object>> localHybridSearch(String query, int topK, String knowledgeBaseId) {
         Set<String> allowed = accessibleDocumentIds();
         if (allowed.isEmpty()) return List.of();
-        return restrict(knowledgeBase.bm25OnlySearch(query, candidateSize(topK),
+        return restrict(knowledgeBase.localHybridSearch(query, candidateSize(topK),
                 authorizedFilter(knowledgeBaseId, allowed)), topK, allowed);
+    }
+
+    /**
+     * Item 3: Federated multi-KB + @document-scoped local hybrid search.
+     * Strictly intersects requested document IDs with live authorized document IDs.
+     */
+    public List<Map<String, Object>> localHybridSearchMulti(String query, int topK,
+                                                            List<String> knowledgeBaseIds,
+                                                            List<String> targetDocumentIds) {
+        Set<String> allowed = intersectMentionDocs(accessibleDocumentIds(), targetDocumentIds);
+        if (allowed.isEmpty()) return List.of();
+        return restrict(knowledgeBase.localHybridSearch(query, candidateSize(topK),
+                authorizedMultiFilter(knowledgeBaseIds, allowed)), topK, allowed);
+    }
+
+    /**
+     * Item 3: Federated multi-KB + @document-scoped hybrid search with rerank.
+     */
+    public List<Map<String, Object>> hybridSearchWithRerankMulti(String query, int topK,
+                                                                 List<String> knowledgeBaseIds,
+                                                                 List<String> targetDocumentIds,
+                                                                 Reranker.RerankStrategy rerank,
+                                                                 DocumentSegmenter.StrategyType strategy) {
+        Set<String> allowed = intersectMentionDocs(accessibleDocumentIds(), targetDocumentIds);
+        if (allowed.isEmpty()) return List.of();
+        return restrict(knowledgeBase.hybridSearchWithRerank(query, candidateSize(topK), rerank, strategy,
+                authorizedMultiFilter(knowledgeBaseIds, allowed)), topK, allowed);
+    }
+
+    private Set<String> intersectMentionDocs(Set<String> allowed, List<String> requested) {
+        if (allowed.isEmpty()) return Set.of();
+        if (requested == null || requested.isEmpty()) return allowed;
+        Set<String> scoped = new LinkedHashSet<>();
+        for (String id : requested) {
+            if (id != null && allowed.contains(id.trim())) {
+                scoped.add(id.trim());
+            }
+        }
+        return scoped;
+    }
+
+    private Map<String, Object> authorizedMultiFilter(List<String> knowledgeBaseIds, Set<String> allowed) {
+        Map<String, Object> filter = new HashMap<>();
+        if (knowledgeBaseIds != null && knowledgeBaseIds.size() == 1) {
+            filter.put("knowledgeBaseId", normalizeKnowledgeBaseId(knowledgeBaseIds.get(0)));
+        } else if (knowledgeBaseIds != null && !knowledgeBaseIds.isEmpty()) {
+            Set<String> normalized = new LinkedHashSet<>();
+            for (String kbId : knowledgeBaseIds) {
+                if (kbId != null && !kbId.isBlank()) normalized.add(normalizeKnowledgeBaseId(kbId));
+            }
+            filter.put(ALLOWED_KB_IDS_FILTER, Set.copyOf(normalized));
+        }
+        filter.put(ALLOWED_DOCUMENT_IDS_FILTER, Set.copyOf(allowed));
+        String organizationId = TenantContext.get();
+        if (organizationId != null && !organizationId.isBlank()) {
+            filter.put("organizationId", organizationId);
+        }
+        return filter;
     }
 
     /**

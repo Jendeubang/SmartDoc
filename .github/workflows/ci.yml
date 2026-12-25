@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           test -z "$(git ls-files '.env')"
-          ! grep -RInE "(password[^[:alnum:]]*[:=][^$].*123456|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)" --exclude-dir=.git --exclude='*.md' .
+          ! grep -RInE "(password[^[:alnum:]]*[:=][^$].*123456|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)" --exclude-dir=.git --exclude-dir=.github --exclude='*.md' .
       - uses: aquasecurity/trivy-action@0.28.0
         with:
           scan-type: fs

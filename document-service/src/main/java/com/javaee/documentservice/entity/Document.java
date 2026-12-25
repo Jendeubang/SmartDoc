@@ -55,6 +55,10 @@ public class Document {
 
     private String createdBy;
 
+    private String contentHash;
+
+    private String sourceUrl;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

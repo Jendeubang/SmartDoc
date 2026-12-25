@@ -1,5 +1,7 @@
 package com.javaee.aiservice.client;
 
+import com.javaee.common.config.security.InternalServiceTokenProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * Thin internal client for document-service.
@@ -32,12 +35,36 @@ public class DocumentServiceClient {
     // retrievable almost immediately (the previous 5s window made just-approved
     // documents look like "no results" in the very next question).
     private static final long ACCESS_IDS_CACHE_TTL_MILLIS = Duration.ofSeconds(1).toMillis();
+    private static final ThreadLocal<ImpersonatedUser> IMPERSONATED_USER = new ThreadLocal<>();
     private final ConcurrentHashMap<String, AccessIdsCacheEntry> accessIdsCache = new ConcurrentHashMap<>();
 
     private final RestTemplate restTemplate = new RestTemplate();
 
+    @Autowired(required = false)
+    private InternalServiceTokenProvider internalServiceTokenProvider;
+
     @Value("${document.service.url:http://localhost:8084}")
     private String documentServiceUrl;
+
+    @Value("${file.service.url:http://localhost:8082}")
+    private String fileServiceUrl;
+
+    /**
+     * Executes an internal RAG/document operation on behalf of a verified local user
+     * (used by async channels such as WeCom Bot where there is no incoming browser JWT).
+     */
+    public <T> T runAsUser(Long userId, String role, Supplier<T> action) {
+        ImpersonatedUser prev = IMPERSONATED_USER.get();
+        IMPERSONATED_USER.set(new ImpersonatedUser(String.valueOf(userId), role == null || role.isBlank() ? "user" : role));
+        try {
+            return action.get();
+        } finally {
+            if (prev == null) IMPERSONATED_USER.remove();
+            else IMPERSONATED_USER.set(prev);
+        }
+    }
+
+    private record ImpersonatedUser(String userId, String role) {}
 
     public Map<String, Object> getDocument(String documentId) {
         ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
@@ -47,6 +74,67 @@ public class DocumentServiceClient {
                 new ParameterizedTypeReference<>() {}
         );
         return extractData(response);
+    }
+
+    public Map<String, Object> createDocument(Map<String, Object> payload) {
+        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                baseUrl() + "/api/documents",
+                HttpMethod.POST,
+                new HttpEntity<>(payload, headers()),
+                new ParameterizedTypeReference<>() {}
+        );
+        return extractData(response);
+    }
+
+    public Map<String, Object> importTextDocument(String knowledgeBaseId, String title, String content, String category) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("knowledgeBaseId", knowledgeBaseId == null || knowledgeBaseId.isBlank() ? "default" : knowledgeBaseId);
+        body.put("title", title);
+        body.put("content", content);
+        body.put("category", category == null || category.isBlank() ? "企微群聊沉淀" : category);
+        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                baseUrl() + "/api/documents/import-text",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers()),
+                new ParameterizedTypeReference<>() {}
+        );
+        return extractData(response);
+    }
+
+    public String uploadFileToFileService(byte[] fileBytes, String fileName, String contentType) {
+        String safeName = (fileName == null || fileName.isBlank()) ? "wecom-upload.bin" : fileName;
+        org.springframework.util.LinkedMultiValueMap<String, Object> form = new org.springframework.util.LinkedMultiValueMap<>();
+        org.springframework.core.io.ByteArrayResource resource = new org.springframework.core.io.ByteArrayResource(fileBytes) {
+            @Override
+            public String getFilename() {
+                return safeName;
+            }
+        };
+        HttpHeaders partHeaders = new HttpHeaders();
+        try {
+            partHeaders.setContentType(contentType != null && !contentType.isBlank()
+                    ? MediaType.parseMediaType(contentType)
+                    : MediaType.APPLICATION_OCTET_STREAM);
+        } catch (Exception e) {
+            partHeaders.setContentType(MediaType.APPLICATION_OCTET_STREAM);
+        }
+        form.add("file", new HttpEntity<>(resource, partHeaders));
+
+        HttpHeaders reqHeaders = headers();
+        reqHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+        String url = (fileServiceUrl == null ? "http://localhost:8082" : fileServiceUrl.replaceAll("/+$", "")) + "/api/files/upload";
+        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                url,
+                HttpMethod.POST,
+                new HttpEntity<>(form, reqHeaders),
+                new ParameterizedTypeReference<>() {}
+        );
+        Map<String, Object> data = extractData(response);
+        Object fid = data.get("fileId") != null ? data.get("fileId") : data.get("id");
+        if (fid == null || String.valueOf(fid).isBlank()) {
+            throw new IllegalStateException("文件服务上传成功但未返回 fileId");
+        }
+        return String.valueOf(fid);
     }
 
     public Map<String, Object> updateDocument(String documentId, Map<String, Object> payload) {
@@ -81,6 +169,20 @@ public class DocumentServiceClient {
             return extractData(response);
         } catch (org.springframework.web.client.RestClientResponseException e) {
             throw new SecurityException("无法访问知识库或知识库不存在");
+        }
+    }
+
+    public String ensureFolder(String knowledgeBaseId, String folderName) {
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("name", folderName);
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl() + "/api/knowledge-bases/" + UriUtils.encodePathSegment(knowledgeBaseId, StandardCharsets.UTF_8) + "/folders/ensure",
+                    HttpMethod.POST, new HttpEntity<>(body, headers()), new ParameterizedTypeReference<Map<String, Object>>() {});
+            Map<String, Object> data = extractData(response);
+            return data == null || data.get("id") == null ? null : String.valueOf(data.get("id"));
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -128,6 +230,10 @@ public class DocumentServiceClient {
     }
 
     private String accessScopeCacheKey() {
+        ImpersonatedUser imp = IMPERSONATED_USER.get();
+        if (imp != null) {
+            return String.join("|", imp.userId(), "", imp.role(), "impersonated");
+        }
         return String.join("|",
                 requestHeader("X-User-Id"),
                 requestHeader("X-Organization-Id"),
@@ -200,6 +306,17 @@ public class DocumentServiceClient {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+        ImpersonatedUser imp = IMPERSONATED_USER.get();
+        if (imp != null) {
+            headers.set("X-User-Id", imp.userId());
+            headers.set("X-Role", imp.role());
+            if (internalServiceTokenProvider != null) {
+                try {
+                    headers.set("X-Internal-Service-Token", internalServiceTokenProvider.getRequiredToken());
+                } catch (Exception ignored) { }
+            }
+            return headers;
+        }
         String authorization = currentAuthorization();
         if (authorization != null && !authorization.isBlank()) {
             headers.set(HttpHeaders.AUTHORIZATION, authorization);

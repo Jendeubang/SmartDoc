@@ -18,12 +18,12 @@ function installBrowserMocks(savedTheme = null) {
   return values
 }
 
-test('unknown theme falls back to sage and persists the fallback', () => {
+test('unknown theme falls back to cyan-blue and persists the fallback', () => {
   const values = installBrowserMocks()
 
-  assert.equal(setSmartDocTheme('neon'), 'sage')
-  assert.equal(document.documentElement.dataset.smartdocTheme, 'sage')
-  assert.equal(values.get(SMARTDOC_THEME_KEY), 'sage')
+  assert.equal(setSmartDocTheme('neon'), 'cyan-blue')
+  assert.equal(document.documentElement.dataset.smartdocTheme, 'cyan-blue')
+  assert.equal(values.get(SMARTDOC_THEME_KEY), 'cyan-blue')
 })
 
 test('initialize restores saved theme and exposes rollback controls', () => {
@@ -33,4 +33,6 @@ test('initialize restores saved theme and exposes rollback controls', () => {
   assert.equal(window.SmartDocTheme.current(), 'lavender')
   assert.equal(window.SmartDocTheme.useSage(), 'sage')
   assert.equal(window.SmartDocTheme.current(), 'sage')
+  assert.equal(window.SmartDocTheme.useCyanBlue(), 'cyan-blue')
+  assert.equal(window.SmartDocTheme.current(), 'cyan-blue')
 })

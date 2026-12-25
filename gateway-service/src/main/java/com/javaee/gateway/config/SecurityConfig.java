@@ -34,7 +34,11 @@ public class SecurityConfig {
                 .addFilterAt(authenticationFilter, SecurityWebFiltersOrder.AUTHENTICATION)
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/api/users/register", "/api/users/login", "/api/users/refresh",
+                                "/api/users/register-policy",
                                 "/api/users/password/forgot", "/api/users/password/reset",
+                                "/api/wecom/status", "/api/wecom/oauth/url", "/api/wecom/oauth/callback",
+                                "/api/ai/wecom/callback", "/api/open/v1/**", "/api/system/branding",
+                                "/api/spaces/invite/**",
                                 "/actuator/health", "/ws/**").permitAll()
                         .anyExchange().authenticated())
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint((exchange, exception) -> {

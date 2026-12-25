@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="global-ai-fab" @click="toggleAiPanel">
-      <el-icon size="24"><Cpu /></el-icon>
+      <img src="/smartdoc-icon.png" alt="SmartDoc AI" style="width:30px;height:30px;border-radius:8px;object-fit:contain;display:block;" />
     </div>
 
     <el-drawer
@@ -15,7 +15,7 @@
         <div class="drawer-header">
           <div class="header-title">
             <div class="ai-icon-wrapper">
-              <el-icon color="#fff" size="14"><Cpu /></el-icon>
+              <img src="/smartdoc-icon.png" alt="SmartDoc AI" style="width:20px;height:20px;border-radius:5px;object-fit:contain;display:block;" />
             </div>
             <span>SmartDoc AI 全局助理</span>
           </div>

@@ -2,7 +2,6 @@
   <div class="agent-workbench">
     <header class="workbench-header">
       <h2><el-icon><Cpu /></el-icon> DocAI Agent Workbench</h2>
-      <p>统一查看工具能力、Agent 计划执行、审批闭环、任务历史进度。</p>
     </header>
 
     <!-- 整个页面用 el-scrollbar 包裹 -->

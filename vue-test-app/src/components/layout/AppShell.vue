@@ -1,63 +1,183 @@
 <template>
-  <div class="app-shell" :class="{ 'app-shell--bare': bare }">
-    <template v-if="!bare">
-      <SmartDocSidebar :active="active" :user-name="userName" :admin="admin" @navigate="navigate" @user-command="userCommand" />
-    </template>
-    <template v-else>
-      <button type="button" class="bare-menu" aria-label="打开导航" @click="drawer = true">
-        <el-icon><Menu /></el-icon><span>SmartDoc</span>
-      </button>
-      <el-drawer v-model="drawer" direction="ltr" size="260px" :with-header="false" class="nav-drawer">
-        <div class="drawer-nav">
-          <SmartDocSidebar :active="active" :user-name="userName" :admin="admin" @navigate="navigate" @user-command="userCommand" />
+  <div class="app-shell" :class="{ 'app-shell--chat': chatLayout }">
+    <SmartDocSidebar
+      :active="active"
+      :user-name="userName"
+      :user-email="userEmail"
+      :admin="admin"
+      :allowed-pages="allowedPages"
+      :collapsed="sidebarCollapsed"
+      :conversations="conversations"
+      :active-conversation-id="activeConversationId"
+      @navigate="navigate"
+      @new-chat="startNewChat"
+      @toggle-collapse="toggleCollapse"
+      @open-conversation="openConversation"
+      @delete-conversation="deleteConversation"
+      @user-command="userCommand"
+    />
+    <main class="app-main" :class="{ 'app-main--chat': chatLayout }">
+      <div v-if="weakPwdBanner" class="weak-pwd-banner">
+        <span>安全提醒：当前账号正在使用默认测试口令，建议前往个人中心更换为更强密码。</span>
+        <div class="weak-pwd-actions">
+          <el-button size="small" type="warning" plain @click="router.push('/profile')">前往安全设置</el-button>
+          <el-button size="small" text @click="dismissWeakPwd">暂不提醒</el-button>
         </div>
-      </el-drawer>
-    </template>
-    <main class="app-main"><slot /></main>
+      </div>
+      <slot />
+    </main>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import SmartDocSidebar from './SmartDocSidebar.vue'
 import { userApi } from '../../api/user'
+import { kbChatApi, pageAclApi } from '../../api/knowledge'
 import { STORAGE_KEYS } from '../../constants'
 import { isAdmin } from '../../utils/jwt'
 
 defineProps({
   active: { type: String, default: '' },
-  bare: { type: Boolean, default: false }
+  chatLayout: { type: Boolean, default: false }
 })
 
 const router = useRouter()
+const route = useRoute()
 const userName = ref('User')
+const userEmail = ref('')
 const admin = ref(isAdmin())
-const drawer = ref(false)
+const allowedPages = ref(null)
+const sidebarCollapsed = ref(localStorage.getItem('smartdoc_sidebar_collapsed') === '1')
+const conversations = ref([])
+const activeConversationId = ref(localStorage.getItem('smartdoc_active_conversation') || '')
+const weakPwdBanner = ref(localStorage.getItem('smartdoc_weak_pwd_warn') === '1')
 
-onMounted(async () => {
+const dismissWeakPwd = () => {
+  weakPwdBanner.value = false
+  localStorage.removeItem('smartdoc_weak_pwd_warn')
+}
+
+const toggleCollapse = () => {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  localStorage.setItem('smartdoc_sidebar_collapsed', sidebarCollapsed.value ? '1' : '0')
+}
+
+const loadConversations = async () => {
+  try {
+    const res = await kbChatApi.conversations()
+    conversations.value = (res.data || []).slice(0, 30)
+  } catch (_) {
+    conversations.value = []
+  }
+}
+
+const syncActiveConvFromStorage = () => {
+  activeConversationId.value = localStorage.getItem('smartdoc_active_conversation') || ''
+}
+
+const handleConversationsChanged = () => {
+  syncActiveConvFromStorage()
+  loadConversations()
+}
+
+const loadPageAcl = async () => {
+  try {
+    const res = await pageAclApi.my()
+    if (Array.isArray(res?.data?.allowedPages)) {
+      allowedPages.value = res.data.allowedPages
+    }
+  } catch (_) { /* keep fallback */ }
+}
+
+const loadCurrentUserProfile = async () => {
   try {
     const uid = localStorage.getItem('userId')
-    if (!uid) return
-    const res = await userApi.getUserInfo(uid)
-    const user = res.data || {}
-    userName.value = user.nickname || user.username || 'User'
+    if (uid) {
+      const res = await userApi.getUserInfo(uid)
+      const user = res.data || {}
+      userName.value = user.nickname || user.username || 'User'
+      userEmail.value = user.email || ''
+    }
   } catch (_) { /* keep fallback */ }
+}
+
+const handleProfileUpdated = () => loadCurrentUserProfile()
+
+onMounted(async () => {
+  window.addEventListener('smartdoc-conversations-changed', handleConversationsChanged)
+  window.addEventListener('smartdoc-active-conv-changed', syncActiveConvFromStorage)
+  window.addEventListener('smartdoc-page-acl-updated', loadPageAcl)
+  window.addEventListener('smartdoc-profile-updated', handleProfileUpdated)
+  loadPageAcl()
+  await loadCurrentUserProfile()
+  loadConversations()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('smartdoc-conversations-changed', handleConversationsChanged)
+  window.removeEventListener('smartdoc-active-conv-changed', syncActiveConvFromStorage)
+  window.removeEventListener('smartdoc-page-acl-updated', loadPageAcl)
+  window.removeEventListener('smartdoc-profile-updated', handleProfileUpdated)
 })
 
 const routes = {
   workbench: '/dashboard',
   knowledge: '/knowledge',
+  spaces: '/spaces',
   governance: '/governance',
+  chatCapture: '/chat-capture',
   toolbox: '/toolbox',
   monitor: '/aiops',
   audit: '/audit',
-  routing: '/hybrid-routing'
+  routing: '/hybrid-routing',
+  wecom: '/wecom',
+  feedback: '/feedback',
+  openapi: '/open-api'
 }
 
 const navigate = key => {
-  drawer.value = false
+  if (key === 'workbench') {
+    startNewChat()
+    return
+  }
   if (routes[key]) router.push(routes[key])
+}
+
+const startNewChat = () => {
+  localStorage.removeItem('smartdoc_active_conversation')
+  activeConversationId.value = ''
+  window.dispatchEvent(new CustomEvent('smartdoc-reset-workbench'))
+  if (route.path !== '/dashboard') {
+    router.push('/dashboard')
+  }
+}
+
+const openConversation = conv => {
+  if (!conv?.id) return
+  localStorage.setItem('smartdoc_active_conversation', conv.id)
+  activeConversationId.value = conv.id
+  if (route.path === '/dashboard') {
+    window.dispatchEvent(new CustomEvent('smartdoc-open-conversation', { detail: conv }))
+  } else {
+    router.push('/dashboard')
+  }
+}
+
+const deleteConversation = async conv => {
+  if (!conv?.id) return
+  try {
+    await kbChatApi.remove(conv.id)
+    conversations.value = conversations.value.filter(c => c.id !== conv.id)
+    if (activeConversationId.value === conv.id) {
+      localStorage.removeItem('smartdoc_active_conversation')
+      activeConversationId.value = ''
+      window.dispatchEvent(new CustomEvent('smartdoc-reset-workbench'))
+    }
+    ElMessage.success('已删除对话')
+  } catch (_) { /* handled by interceptor */ }
 }
 
 const userCommand = async command => {
@@ -69,6 +189,7 @@ const userCommand = async command => {
     localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
     localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
     localStorage.removeItem(STORAGE_KEYS.USER_INFO)
+    localStorage.removeItem('smartdoc_weak_pwd_warn')
     router.push('/login')
   }
 }
@@ -80,38 +201,32 @@ const userCommand = async command => {
   width: 100%;
   height: 100vh;
   overflow: hidden;
-  background: var(--smartdoc-background, #f6f3ee);
-  color: var(--smartdoc-text, #313b34);
+  background: var(--smartdoc-page, #f6fafc);
+  color: var(--smartdoc-text, #102a43);
 }
 .app-main {
   flex: 1;
   min-width: 0;
   height: 100vh;
   overflow-y: auto;
-  background:
-    radial-gradient(1200px 520px at 88% -12%, rgba(215, 224, 205, .65), transparent 60%),
-    radial-gradient(820px 500px at 6% 110%, rgba(236, 219, 218, .48), transparent 64%),
-    var(--smartdoc-background, #f6f3ee);
+  background: var(--smartdoc-page, #f6fafc);
 }
-.bare-menu {
-  position: fixed;
-  left: 20px;
-  top: 18px;
-  z-index: 30;
-  display: inline-flex;
+.app-main--chat {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.weak-pwd-banner {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  padding: 9px 13px;
-  border: 1px solid var(--smartdoc-border, #d8ddcf);
-  border-radius: 12px;
-  background: rgba(255, 253, 249, .86);
-  color: var(--smartdoc-primary-active, #4d6652);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 20px;
+  background: #fdf6e7;
+  border-bottom: 1px solid #ead8ad;
+  color: #7d5b1e;
+  font-size: 12.5px;
 }
-.drawer-nav { height: calc(100vh - 40px); margin: -20px; }
-.drawer-nav :deep(.smartdoc-sidebar) { width: 100% !important; min-width: 0; max-width: none; height: 100%; }
-:deep(.nav-drawer .el-drawer__body) { padding: 20px; overflow: hidden; }
+.weak-pwd-actions { display: flex; align-items: center; gap: 6px; }
 </style>

@@ -5,6 +5,8 @@ import net.sourceforge.tess4j.Tesseract;
 import net.sourceforge.tess4j.TesseractException;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.hwpf.extractor.WordExtractor;
@@ -37,13 +39,13 @@ public class DocumentParserUtil {
 
     // 支持的图片格式
     private static final Set<String> IMAGE_EXTENSIONS = new HashSet<>(
-            Arrays.asList("jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif")
+            Arrays.asList("jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp")
     );
 
     // 支持的所有文档格式
     private static final Set<String> SUPPORTED_EXTENSIONS = new HashSet<>(
             Arrays.asList("docx", "doc", "txt", "pdf", "md", "markdown", "html", "htm", "xml",
-                    "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif")
+                    "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp")
     );
 
     /**
@@ -70,7 +72,7 @@ public class DocumentParserUtil {
                 case "md", "markdown" -> parseMarkdown(fileContent);
                 case "html", "htm" -> parseHtml(fileContent);
                 case "xml" -> parseXml(fileContent);
-                case "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif" -> parseImageOcr(fileContent);
+                case "jpg", "jpeg", "png", "bmp", "gif", "tiff", "tif", "webp" -> parseImageOcr(fileContent);
                 default -> {
                     log.warn("不支持的文件格式: {}, 尝试作为纯文本处理", extension);
                     yield parseTxt(fileContent);
@@ -78,12 +80,41 @@ public class DocumentParserUtil {
             };
         } catch (Exception e) {
             log.error("解析文档失败: {}", fileName, e);
-            // 如果解析失败，尝试作为纯文本处理
+            if (isImageFile(fileName) || "pdf".equalsIgnoreCase(extension) || "docx".equalsIgnoreCase(extension) || "doc".equalsIgnoreCase(extension)) {
+                return "";
+            }
+            // 纯文本类解析失败时兜底读取 UTF-8
             try {
                 return new String(fileContent, StandardCharsets.UTF_8);
             } catch (Exception ex) {
                 return "";
             }
+        }
+    }
+
+    /**
+     * 专用于工具箱 OCR 识别：支持图片和扫描版 PDF（先尝试提取内嵌文本，为空则逐页渲染后执行 Tesseract OCR）。
+     */
+    public static String ocrDocument(byte[] fileContent, String fileName) {
+        if (fileContent == null || fileContent.length == 0) {
+            return "";
+        }
+        String extension = getFileExtension(fileName).toLowerCase();
+        try {
+            if ("pdf".equals(extension)) {
+                String extracted = parsePdf(fileContent);
+                if (!extracted.isBlank()) {
+                    return extracted;
+                }
+                return ocrPdf(fileContent);
+            }
+            if (isImageFile(fileName)) {
+                return parseImageOcr(fileContent);
+            }
+            return parseDocument(fileContent, fileName);
+        } catch (Exception e) {
+            log.error("OCR 识别文档失败: {}", fileName, e);
+            return "";
         }
     }
 
@@ -215,6 +246,41 @@ public class DocumentParserUtil {
     }
 
     /**
+     * 扫描版 PDF 逐页渲染并执行 Tesseract OCR（最多 20 页防止耗时过长）
+     */
+    public static String ocrPdf(byte[] content) throws IOException {
+        try (PDDocument document = Loader.loadPDF(content)) {
+            PDFRenderer renderer = new PDFRenderer(document);
+            ITesseract tesseract = buildTesseract();
+            int maxPages = Math.min(document.getNumberOfPages(), 20);
+            StringBuilder out = new StringBuilder();
+            for (int page = 0; page < maxPages; page++) {
+                BufferedImage image = renderer.renderImageWithDPI(page, 200f, ImageType.RGB);
+                try {
+                    String text = tesseract.doOCR(image);
+                    if (text != null && !text.isBlank()) {
+                        if (out.length() > 0) out.append("\n\n");
+                        out.append(text.trim());
+                    }
+                } catch (TesseractException e) {
+                    log.warn("PDF 第 {} 页 OCR 识别失败: {}", page + 1, e.getMessage());
+                }
+            }
+            return out.toString().trim();
+        }
+    }
+
+    private static ITesseract buildTesseract() {
+        ITesseract tesseract = new Tesseract();
+        String tessdataPath = System.getenv("TESSDATA_PREFIX");
+        if (tessdataPath != null && !tessdataPath.isBlank()) {
+            tesseract.setDatapath(tessdataPath);
+        }
+        tesseract.setLanguage("eng+chi_sim");
+        return tesseract;
+    }
+
+    /**
      * 解析图片文件，使用OCR识别文字
      * 注意：需要安装 Tesseract OCR 引擎
      */
@@ -225,17 +291,7 @@ public class DocumentParserUtil {
                 log.warn("无法解析图片文件");
                 return "";
             }
-            
-            // 初始化 Tesseract 引擎，优先使用环境变量指定的语言包路径
-            ITesseract tesseract = new Tesseract();
-            String tessdataPath = System.getenv("TESSDATA_PREFIX");
-            if (tessdataPath != null && !tessdataPath.isBlank()) {
-                tesseract.setDatapath(tessdataPath);
-            }
-            
-            // 设置识别语言（英文+简体中文）
-            tesseract.setLanguage("eng+chi_sim");
-            
+            ITesseract tesseract = buildTesseract();
             try {
                 String result = tesseract.doOCR(image);
                 return result.trim();

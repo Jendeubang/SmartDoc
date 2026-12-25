@@ -1,26 +1,27 @@
 :root {
-  --smartdoc-primary: #7d9283;
-  --smartdoc-primary-hover: #6d8173;
-  --smartdoc-primary-active: #5f7165;
-  --smartdoc-primary-soft: #dde6df;
-  --smartdoc-primary-subtle: #f1f5f1;
-  --smartdoc-page: #e8eee9;
-  --smartdoc-surface: #fffdf9;
-  --smartdoc-surface-muted: #f7f9f7;
-  --smartdoc-text: #424a45;
-  --smartdoc-text-secondary: #707971;
-  --smartdoc-text-muted: #919a93;
-  --smartdoc-border: #e1e5df;
-  --smartdoc-border-strong: #ccd6cf;
-  --smartdoc-success: #64816d;
-  --smartdoc-warning: #a8864f;
-  --smartdoc-danger: #b76565;
+  --smartdoc-primary: #0e74b8;
+  --smartdoc-primary-hover: #0a5e96;
+  --smartdoc-primary-active: #084d7a;
+  --smartdoc-primary-soft: #e1f2fa;
+  --smartdoc-primary-subtle: #f2f9fd;
+  --smartdoc-cyan: #06b6d4;
+  --smartdoc-page: #f6fafc;
+  --smartdoc-surface: #ffffff;
+  --smartdoc-surface-muted: #f5fbfd;
+  --smartdoc-text: #102a43;
+  --smartdoc-text-secondary: #526a7e;
+  --smartdoc-text-muted: #8299ab;
+  --smartdoc-border: #e3eef4;
+  --smartdoc-border-strong: #bbd9e9;
+  --smartdoc-success: #168a62;
+  --smartdoc-warning: #c0842a;
+  --smartdoc-danger: #c84b55;
   --smartdoc-radius-sm: 10px;
   --smartdoc-radius-md: 14px;
   --smartdoc-radius-lg: 20px;
-  --smartdoc-shadow-sm: 0 5px 16px rgba(64, 78, 68, 0.06);
-  --smartdoc-shadow-md: 0 12px 34px rgba(64, 78, 68, 0.09);
-  --smartdoc-focus: 0 0 0 3px rgba(125, 146, 131, 0.25);
+  --smartdoc-shadow-sm: 0 4px 14px rgba(14, 116, 184, 0.05);
+  --smartdoc-shadow-md: 0 10px 28px rgba(14, 116, 184, 0.08);
+  --smartdoc-focus: 0 0 0 3px rgba(6, 182, 212, 0.22);
 }
 
 button,
@@ -32,17 +33,41 @@ select {
   -webkit-tap-highlight-color: transparent;
 }
 
-button:focus-visible,
-[role="button"]:focus-visible,
-a:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-.el-button:focus-visible,
-.el-input__wrapper:focus-within,
-.el-select__wrapper:focus-within {
+/* 彻底禁止 Element Plus 内部原生 input/select/textarea 出现双层重叠聚焦框 */
+.el-input__inner,
+.el-input__inner:focus,
+.el-input__inner:focus-visible,
+.el-select__input,
+.el-select__input:focus,
+.el-select__input:focus-visible,
+.el-input-number input:focus,
+.el-input-number input:focus-visible,
+.el-date-editor input:focus,
+.el-date-editor input:focus-visible,
+.el-checkbox__original:focus-visible,
+.el-radio__original:focus-visible,
+.el-switch__input:focus-visible,
+.el-dialog__headerbtn:focus,
+.el-dialog__headerbtn:focus-visible,
+.el-message-box__headerbtn:focus,
+.el-message-box__headerbtn:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 仅对独立的原生控件保留轻柔和的焦点样式，避免与组件外框叠出双层框 */
+input:not(.el-input__inner):not(.el-select__input):not(.el-checkbox__original):not(.el-radio__original):not(.el-switch__input):focus-visible,
+textarea:not(.el-textarea__inner):focus-visible,
+select:focus-visible {
   outline: none;
-  box-shadow: var(--smartdoc-focus) !important;
+  border-color: var(--smartdoc-primary);
+  box-shadow: 0 0 0 2px rgba(14, 116, 184, 0.16);
+}
+
+button:focus-visible,
+a:focus-visible,
+.el-button:focus-visible {
+  outline: none;
 }
 
 .smartdoc-sr-only {

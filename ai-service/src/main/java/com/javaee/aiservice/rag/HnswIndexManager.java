@@ -226,6 +226,92 @@ public class HnswIndexManager {
         return Optional.of(results);
     }
 
+    /**
+     * Search strictly inside a specific vectorSpace ("local" or "cloud") without
+     * requiring the global cloud warmup flag when local vectors are already indexed.
+     */
+    public Optional<List<Map<String, Object>>> searchInSpace(float[] queryVector, int topK,
+                                                             Map<String, Object> filters,
+                                                             String vectorSpace) {
+        if (!enabled || queryVector == null || queryVector.length == 0 || indexes.isEmpty()) {
+            return Optional.empty();
+        }
+        String targetSpace = (vectorSpace == null || vectorSpace.isBlank()) ? "cloud" : vectorSpace;
+        Map<String, Object> effectiveFilters = new HashMap<>(filters == null ? Collections.emptyMap() : filters);
+        effectiveFilters.put("vectorSpace", targetSpace);
+        int limit = Math.max(1, Math.min(topK, 50));
+        int candidateLimit = Math.max(limit, Math.min(200, limit * 8));
+        List<SearchHit> hits = new ArrayList<>();
+
+        for (Map.Entry<String, ScopedIndex> entry : indexes.entrySet()) {
+            if (!entry.getKey().endsWith("\u0000" + targetSpace)) {
+                continue;
+            }
+            ScopedIndex scoped = entry.getValue();
+            scoped.lock.readLock().lock();
+            try {
+                if (scoped.index == null || scoped.index.size() == 0
+                        || scoped.dimensions != queryVector.length) {
+                    continue;
+                }
+                List<SearchResult<HnswVectorItem, Float>> nearest = scoped.index.findNearest(
+                        queryVector, Math.min(candidateLimit, scoped.index.size()));
+                for (SearchResult<HnswVectorItem, Float> result : nearest) {
+                    HnswVectorItem item = result.item();
+                    if (matchesFilters(item.metadata(), effectiveFilters)) {
+                        hits.add(new SearchHit(item, result.distance()));
+                    }
+                }
+            } finally {
+                scoped.lock.readLock().unlock();
+            }
+        }
+
+        hits.sort(Comparator.comparingDouble(hit -> hit.distance()));
+        List<Map<String, Object>> results = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (SearchHit hit : hits) {
+            if (!seen.add(hit.item().id())) continue;
+            Map<String, Object> result = new LinkedHashMap<>(hit.item().metadata());
+            float similarity = RetrievalScoreUtils.cosineDistanceToSimilarity(hit.distance());
+            result.put("id", hit.item().id());
+            result.put("distance", hit.distance());
+            result.put("vectorSimilarity", similarity);
+            result.put("similarity", similarity);
+            results.add(result);
+            if (results.size() >= limit) break;
+        }
+        return Optional.of(results);
+    }
+
+    /**
+     * Remove every vector belonging to a knowledge base in a specific vectorSpace ("cloud" or "local").
+     */
+    public int removeByKnowledgeBase(String knowledgeBaseId, String vectorSpace) {
+        if (knowledgeBaseId == null || knowledgeBaseId.isBlank()) return 0;
+        String targetSpace = (vectorSpace == null || vectorSpace.isBlank()) ? "cloud" : vectorSpace;
+        List<String> toRemove = new ArrayList<>();
+        for (Map.Entry<String, ScopedIndex> entry : indexes.entrySet()) {
+            if (!entry.getKey().endsWith("\u0000" + targetSpace)) continue;
+            ScopedIndex scoped = entry.getValue();
+            scoped.lock.readLock().lock();
+            try {
+                for (HnswVectorItem item : scoped.items.values()) {
+                    if (knowledgeBaseId.equals(String.valueOf(item.metadata().get("knowledgeBaseId")))) {
+                        toRemove.add(item.id());
+                    }
+                }
+            } finally {
+                scoped.lock.readLock().unlock();
+            }
+        }
+        int removed = 0;
+        for (String id : toRemove) {
+            if (remove(id)) removed++;
+        }
+        return removed;
+    }
+
     public int size() {
         return indexes.values().stream().mapToInt(ScopedIndex::size).sum();
     }
@@ -408,7 +494,8 @@ public class HnswIndexManager {
     private String scopeKey(Map<String, Object> metadata) {
         String organizationId = value(metadata == null ? null : metadata.get("organizationId"), "global");
         String knowledgeBaseId = value(metadata == null ? null : metadata.get("knowledgeBaseId"), "default");
-        return organizationId + "\u0000" + knowledgeBaseId;
+        String vectorSpace = value(metadata == null ? null : metadata.get("vectorSpace"), "cloud");
+        return organizationId + "\u0000" + knowledgeBaseId + "\u0000" + vectorSpace;
     }
 
     private boolean matchesFilters(Map<String, Object> metadata, Map<String, Object> filters) {

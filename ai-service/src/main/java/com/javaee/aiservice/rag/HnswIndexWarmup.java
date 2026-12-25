@@ -1,5 +1,6 @@
 package com.javaee.aiservice.rag;
 
+import com.javaee.aiservice.service.HybridRoutingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -63,7 +64,13 @@ public class HnswIndexWarmup {
             List<PendingVector> batch = new ArrayList<>(BATCH_SIZE);
             for (String documentId : documentIds) {
                 Map<String, Object> documentMetadata = new HashMap<>(knowledgeBase.getDocumentMetadata(documentId));
+                // Security guard: NEVER send localOnly / SENSITIVE / RESTRICTED documents to cloud embedding during warmup!
+                if (isLocalOnly(documentMetadata)) {
+                    log.debug("跳过涉密文档云端 HNSW 预热，防止敏感原文出域: documentId={}", documentId);
+                    continue;
+                }
                 documentMetadata.putIfAbsent("documentId", documentId);
+                documentMetadata.putIfAbsent("vectorSpace", "cloud");
                 List<String> segmentIds = knowledgeBase.getSegmentIds(documentId);
 
                 if (segmentIds.isEmpty()) {
@@ -115,6 +122,14 @@ public class HnswIndexWarmup {
             hnswIndexManager.upsert(pending.id(), vectors[i], pending.metadata());
         }
         batch.clear();
+    }
+
+    private boolean isLocalOnly(Map<String, Object> metadata) {
+        if (metadata == null || metadata.isEmpty()) return false;
+        Object localOnly = metadata.get("localOnly");
+        if (Boolean.TRUE.equals(localOnly) || "true".equalsIgnoreCase(String.valueOf(localOnly))) return true;
+        Object sensitivity = metadata.get("sensitivityLevel");
+        return sensitivity != null && HybridRoutingService.isLocalOnlyLevel(String.valueOf(sensitivity));
     }
 
     private record PendingVector(String id, String content, Map<String, Object> metadata) {

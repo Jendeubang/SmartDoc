@@ -38,7 +38,7 @@ const submit = async () => {
 </script>
 
 <style scoped>
-.reset-page { min-height: 100vh; display: grid; place-items: center; background: #edf4e2; }
+.reset-page { min-height: 100vh; display: grid; place-items: center; background: #e1f2fa; }
 .reset-card { width: min(440px, calc(100vw - 32px)); border-radius: 18px; }
 .reset-card :deep(.el-card__body) { display: grid; gap: 18px; padding: 34px; }
 h2 { margin: 0; color: #554d68; } p { margin: 0; color: #7c7485; line-height: 1.7; }

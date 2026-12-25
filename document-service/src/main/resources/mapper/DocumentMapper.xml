@@ -11,8 +11,23 @@
         FROM document d
         LEFT JOIN document_access da ON da.document_id = d.id AND da.user_id = #{userId}
           AND (da.expires_at IS NULL OR da.expires_at > NOW())
+        LEFT JOIN knowledge_base k ON k.id = d.knowledge_base_id AND k.deleted = 0
+        LEFT JOIN kb_permission kp ON kp.knowledge_base_id = k.id
+        LEFT JOIN `user` u ON u.id = #{userId} AND u.status = 1
+        LEFT JOIN sys_department sd ON sd.id = u.dept_id AND sd.status = 1
+        LEFT JOIN sys_department sd_parent ON sd_parent.id = sd.parent_id AND sd_parent.status = 1
         WHERE d.status = 'active'
-          AND (d.user_id = #{userId} OR da.user_id IS NOT NULL)
+          AND (
+            d.user_id = #{userId}
+            OR da.user_id IS NOT NULL
+            OR (u.id IS NOT NULL AND k.id IS NOT NULL AND (
+                 k.owner_user_id = #{userId}
+                 OR k.visibility = 'ORGANIZATION'
+                 OR (kp.subject_type = 'USER' AND kp.subject_id = CONVERT(CAST(#{userId} AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+                 OR (u.dept_id IS NOT NULL AND kp.subject_type = 'DEPT' AND kp.subject_id = CONVERT(u.dept_id USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+                 OR (sd_parent.id IS NOT NULL AND kp.subject_type = 'DEPT' AND kp.subject_id = CONVERT(sd_parent.id USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+            ))
+          )
         ORDER BY d.create_time DESC
     </select>
 
@@ -21,8 +36,23 @@
         FROM document d
         LEFT JOIN document_access da ON da.document_id = d.id AND da.user_id = #{userId}
           AND (da.expires_at IS NULL OR da.expires_at > NOW())
+        LEFT JOIN knowledge_base k ON k.id = d.knowledge_base_id AND k.deleted = 0
+        LEFT JOIN kb_permission kp ON kp.knowledge_base_id = k.id
+        LEFT JOIN `user` u ON u.id = #{userId} AND u.status = 1
+        LEFT JOIN sys_department sd ON sd.id = u.dept_id AND sd.status = 1
+        LEFT JOIN sys_department sd_parent ON sd_parent.id = sd.parent_id AND sd_parent.status = 1
         WHERE d.status = 'active'
-          AND (d.user_id = #{userId} OR da.user_id IS NOT NULL)
+          AND (
+            d.user_id = #{userId}
+            OR da.user_id IS NOT NULL
+            OR (u.id IS NOT NULL AND k.id IS NOT NULL AND (
+                 k.owner_user_id = #{userId}
+                 OR k.visibility = 'ORGANIZATION'
+                 OR (kp.subject_type = 'USER' AND kp.subject_id = CONVERT(CAST(#{userId} AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+                 OR (u.dept_id IS NOT NULL AND kp.subject_type = 'DEPT' AND kp.subject_id = CONVERT(u.dept_id USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+                 OR (sd_parent.id IS NOT NULL AND kp.subject_type = 'DEPT' AND kp.subject_id = CONVERT(sd_parent.id USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+            ))
+          )
         <if test="keyword != null and keyword != ''">
           AND (d.title LIKE CONCAT('%', #{keyword}, '%')
                OR d.content LIKE CONCAT('%', #{keyword}, '%')

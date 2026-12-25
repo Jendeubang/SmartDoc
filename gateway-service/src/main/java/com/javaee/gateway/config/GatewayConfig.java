@@ -69,9 +69,9 @@ public class GatewayConfig {
     @Bean
     public RouteLocator customRouteLocator(RouteLocatorBuilder builder) {
         return builder.routes()
-                // ── 用户服务 ──────────────────────────────────────────
+                // ── 用户服务与系统白标 ────────────────────────────────
                 .route("user", r -> r
-                        .path("/api/users/**")
+                        .path("/api/users/**", "/api/wecom/**", "/api/system/**")
                         .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(defaultRateLimiter)
@@ -98,9 +98,9 @@ public class GatewayConfig {
                                         .setKeyResolver(userKeyResolver)))
                         .uri(aiServiceUri))
 
-                // ── AI 服务 (REST) ────────────────────────────────────
+                // ── AI 服务 (REST & Open API 数据中台) ────────────────
                 .route("ai", r -> r
-                        .path("/api/ai/**")
+                        .path("/api/ai/**", "/api/open/v1/**")
                         .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(aiRateLimiter)
@@ -124,7 +124,8 @@ public class GatewayConfig {
                 // ── 文档服务 ──────────────────────────────────────────
                 .route("document", r -> r
                         .path("/api/documents/**",
-                                "/api/knowledge-bases/**", "/api/governance/**", "/api/audit/**")
+                                "/api/knowledge-bases/**", "/api/governance/**", "/api/audit/**",
+                                "/api/departments/**", "/api/spaces/**")
                         .filters(f -> !rateLimitEnabled ? f : f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(defaultRateLimiter)

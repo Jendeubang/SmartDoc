@@ -1,35 +1,112 @@
 <template>
-  <el-aside width="240px" class="feishu-aside smartdoc-sidebar">
-    <div class="aside-top">
-      <div class="brand" aria-label="SmartDoc 文档智能处理平台">
-        <div class="logo-box"><el-icon><Cpu /></el-icon></div>
-        <span class="brand-text">SmartDoc</span>
+  <el-aside :width="collapsed ? '64px' : '244px'" class="smartdoc-sidebar" :class="{ 'is-collapsed': collapsed }">
+    <!-- 顶部品牌与快捷图标栏（参考 InfoHub 极简顶栏） -->
+    <div class="sb-brand-bar">
+      <button
+        type="button"
+        class="brand-btn"
+        :title="collapsed ? 'SmartDoc · 返回新对话' : '返回智能对话首页'"
+        @click="$emit('new-chat')"
+      >
+        <img :src="branding.logoUrl || '/smartdoc-icon.png'" :alt="branding.brandName" class="brand-logo" />
+        <span v-if="!collapsed" class="brand-name">{{ branding.brandName }}</span>
+      </button>
+      <div v-if="!collapsed" class="sb-top-actions">
+        <button type="button" class="top-icon-btn" title="发起新对话" @click="$emit('new-chat')">
+          <el-icon><MagicStick /></el-icon>
+        </button>
+        <button type="button" class="top-icon-btn" title="搜索知识库" @click="$emit('navigate', 'knowledge')">
+          <el-icon><Search /></el-icon>
+        </button>
+        <button type="button" class="top-icon-btn" title="收起侧边栏" @click="$emit('toggle-collapse')">
+          <el-icon><Fold /></el-icon>
+        </button>
       </div>
-      <nav class="nav-menu" aria-label="主导航">
-        <button type="button" class="nav-item new-chat-nav" :class="{ active: active === 'workbench' }" @click="$emit('navigate', 'workbench')"><el-icon><ChatDotRound /></el-icon><span>新对话</span></button>
-        <button type="button" class="nav-item" :class="{ active: active === 'knowledge' }" @click="$emit('navigate', 'knowledge')"><el-icon><FolderOpened /></el-icon><span>知识库</span></button>
-        <button type="button" class="nav-item" :class="{ active: active === 'governance' }" @click="$emit('navigate', 'governance')"><el-icon><Stamp /></el-icon><span>文档治理</span></button>
-        <button type="button" class="nav-item toolbox-nav" :class="{ active: active === 'toolbox' }" @click="$emit('navigate', 'toolbox')"><el-icon><MagicStick /></el-icon><span>文档工具箱</span></button>
-        <template v-if="admin">
-          <div class="nav-section-label">管理</div>
-          <button type="button" class="nav-item" :class="{ active: active === 'monitor' }" @click="$emit('navigate', 'monitor')"><el-icon><DataLine /></el-icon><span>系统监控</span></button>
-          <button type="button" class="nav-item" :class="{ active: active === 'audit' }" @click="$emit('navigate', 'audit')"><el-icon><DocumentChecked /></el-icon><span>日志审计</span></button>
-          <button type="button" class="nav-item" :class="{ active: active === 'routing' }" @click="$emit('navigate', 'routing')"><el-icon><Connection /></el-icon><span>混合部署路由</span></button>
-        </template>
-      </nav>
     </div>
 
-    <div class="aside-bottom">
+    <div v-if="collapsed" class="sb-expand-wrap">
+      <button type="button" class="top-icon-btn" title="展开侧边栏" @click="$emit('toggle-collapse')">
+        <el-icon><Expand /></el-icon>
+      </button>
+    </div>
+
+    <!-- 中部：导航菜单 + 历史对话列表 -->
+    <div class="sb-scroll">
+      <nav class="nav-list" aria-label="主导航">
+        <button
+          v-for="item in visiblePrimaryNavItems"
+          :key="item.key"
+          type="button"
+          class="nav-item"
+          :class="{ active: active === item.key }"
+          :title="collapsed ? item.label : undefined"
+          @click="$emit('navigate', item.key)"
+        >
+          <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
+          <span v-if="!collapsed" class="nav-label">{{ item.label }}</span>
+        </button>
+
+        <template v-if="visibleAdminNavItems.length">
+          <div class="nav-divider" />
+          <button
+            v-for="item in visibleAdminNavItems"
+            :key="item.key"
+            type="button"
+            class="nav-item"
+            :class="{ active: active === item.key }"
+            :title="collapsed ? item.label : undefined"
+            @click="$emit('navigate', item.key)"
+          >
+            <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
+            <span v-if="!collapsed" class="nav-label">{{ item.label }}</span>
+          </button>
+        </template>
+      </nav>
+
+      <!-- InfoHub 风格：导航下方常驻历史对话区 -->
+      <div v-if="!collapsed" class="conv-section">
+        <div class="conv-divider" />
+        <div v-if="!conversations.length" class="conv-empty">暂无对话</div>
+        <div v-else class="conv-list">
+          <div
+            v-for="conv in conversations"
+            :key="conv.id"
+            class="conv-item"
+            :class="{ active: active === 'workbench' && conv.id === activeConversationId }"
+            @click="$emit('open-conversation', conv)"
+          >
+            <el-icon class="conv-icon"><ChatDotRound /></el-icon>
+            <span class="conv-title" :title="conv.title || '新对话'">{{ conv.title || '新对话' }}</span>
+            <button
+              type="button"
+              class="conv-del"
+              title="删除对话"
+              @click.stop="$emit('delete-conversation', conv)"
+            >
+              <el-icon><Close /></el-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部固定用户信息栏（参考 InfoHub 头像 + 名称 + 邮箱 + 操作图标） -->
+    <div class="sb-bottom">
       <el-dropdown trigger="click" placement="top-start" @command="$emit('user-command', $event)">
-        <button type="button" class="user-profile" aria-label="打开个人菜单">
-          <el-avatar :size="32" :src="avatar || undefined" class="sidebar-avatar">{{ userName.charAt(0).toUpperCase() }}</el-avatar>
-          <span class="username">{{ userName }}</span>
-          <el-icon class="more-icon"><MoreFilled /></el-icon>
+        <button type="button" class="user-card" :title="collapsed ? userName : '账号与退出'">
+          <el-avatar :size="30" :src="avatar || undefined" class="user-avatar">
+            {{ (userName || 'U').charAt(0).toUpperCase() }}
+          </el-avatar>
+          <div v-if="!collapsed" class="user-meta">
+            <span class="user-name">{{ userName }}</span>
+            <span v-if="userEmail" class="user-email">{{ userEmail }}</span>
+          </div>
+          <el-icon v-if="!collapsed" class="user-action-icon"><Setting /></el-icon>
         </button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="profile" icon="User">个人信息</el-dropdown-item>
-            <el-dropdown-item command="logout" icon="SwitchButton" class="danger-menu-item">退出系统</el-dropdown-item>
+            <el-dropdown-item command="profile" icon="User">个人信息与设置</el-dropdown-item>
+            <el-dropdown-item command="logout" icon="SwitchButton" class="danger-menu-item">退出登录</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
@@ -38,211 +115,418 @@
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue'
+import { useBranding } from '../../utils/branding'
+
+const branding = useBranding()
+
+const primaryNavItems = [
+  { key: 'knowledge', label: '知识库', icon: 'FolderOpened' },
+  { key: 'governance', label: '文档治理', icon: 'Stamp' },
+  { key: 'chatCapture', label: '群聊沉淀', icon: 'ChatLineSquare' },
+  { key: 'toolbox', label: '文档工具箱', icon: 'Briefcase' }
+]
+
+const adminNavItems = [
+  { key: 'spaces', label: '组织架构', icon: 'OfficeBuilding' },
+  { key: 'feedback', label: '问答盲区与FAQ', icon: 'QuestionFilled' },
+  { key: 'wecom', label: '企业微信集成', icon: 'ChatDotSquare' },
+  { key: 'openapi', label: 'Open API 中台', icon: 'Key' },
+  { key: 'monitor', label: '系统监控', icon: 'DataLine' },
+  { key: 'audit', label: '日志审计', icon: 'DocumentChecked' },
+  { key: 'routing', label: '混合部署路由', icon: 'Connection' }
+]
+
+const props = defineProps({
   active: { type: String, default: 'workbench' },
   userName: { type: String, default: 'User' },
+  userEmail: { type: String, default: '' },
   avatar: { type: String, default: '' },
-  admin: { type: Boolean, default: false }
+  admin: { type: Boolean, default: false },
+  allowedPages: { type: Array, default: null },
+  collapsed: { type: Boolean, default: false },
+  conversations: { type: Array, default: () => [] },
+  activeConversationId: { type: String, default: '' }
 })
-defineEmits(['navigate', 'user-command'])
+
+const visiblePrimaryNavItems = computed(() => {
+  if (!Array.isArray(props.allowedPages)) return primaryNavItems
+  return primaryNavItems.filter(item => props.allowedPages.includes(item.key))
+})
+
+const visibleAdminNavItems = computed(() => {
+  if (!Array.isArray(props.allowedPages)) return props.admin ? adminNavItems : []
+  return adminNavItems.filter(item => props.allowedPages.includes(item.key))
+})
+
+defineEmits(['navigate', 'new-chat', 'toggle-collapse', 'open-conversation', 'delete-conversation', 'user-command'])
 </script>
 
 <style scoped>
 .smartdoc-sidebar {
-  width: 240px !important;
-  min-width: 240px;
-  max-width: 240px;
-  height: 100%;
-  overflow: hidden;
+  height: 100vh;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  border-right: 1px solid var(--smartdoc-border);
-  background: rgba(255, 253, 249, .91);
+  background: #fafdfe;
+  border-right: 1px solid #e3eef4;
   box-sizing: border-box;
+  overflow: hidden;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  user-select: none;
 }
 
-.aside-top {
-  min-height: 0;
-  flex: 1;
-  padding: 24px 16px;
-  overflow-y: auto;
-}
-
-.brand {
+.sb-brand-bar {
+  flex: 0 0 auto;
+  height: 54px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-  padding: 0 8px;
-  color: var(--smartdoc-text);
-  font-size: 18px;
-  font-weight: 700;
+  justify-content: space-between;
+  gap: 6px;
 }
 
-.logo-box {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  flex: 0 0 32px;
-  align-items: center;
+.smartdoc-sidebar.is-collapsed .sb-brand-bar {
   justify-content: center;
-  border-radius: 8px;
-  background: var(--smartdoc-primary);
-  color: #fff;
-  font-size: 20px;
-  box-shadow: 0 8px 18px rgba(93, 117, 101, .22);
+  padding: 0 8px;
 }
 
-.brand-text {
+.brand-btn {
   min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #102a43;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.brand-btn:hover {
+  background: #e9f5fc;
+}
+
+.brand-logo {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 7px;
+  object-fit: contain;
+  display: block;
+}
+
+.brand-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  letter-spacing: -0.01em;
 }
 
-.nav-menu {
+.sb-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sb-expand-wrap {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 6px;
+}
+
+.top-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #526a7e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.top-icon-btn:hover {
+  background: #e9f5fc;
+  color: #0e74b8;
+}
+
+.sb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 10px 12px;
+}
+
+.sb-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sb-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 4px;
+}
+
+.sb-scroll:hover::-webkit-scrollbar-thumb {
+  background: #cde1ec;
+}
+
+.nav-list {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 2px;
 }
 
 .nav-item {
+  position: relative;
   width: 100%;
-  min-height: 42px;
-  margin: 0 0 4px;
-  padding: 12px 16px;
+  height: 36px;
+  padding: 0 10px;
   border: 0;
   border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 10px;
   background: transparent;
-  color: #4d5951;
-  text-align: left;
+  color: #385066;
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 18px;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  transition: color .18s ease, background .18s ease, box-shadow .18s ease, transform .18s cubic-bezier(.22, 1, .36, 1);
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.nav-item > span {
+.smartdoc-sidebar.is-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.nav-icon {
+  flex: 0 0 auto;
+  font-size: 16px;
+  color: #647f94;
+  transition: color 0.15s ease;
+}
+
+.nav-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.nav-item .el-icon {
-  flex: 0 0 auto;
-  color: #68796d;
-  font-size: 17px;
-  transition: color .18s ease, transform .2s cubic-bezier(.22, 1, .36, 1);
-}
-
-.nav-item:hover,
-.nav-item.active {
-  background: var(--smartdoc-primary-soft);
-  color: var(--smartdoc-primary-active);
+.nav-item:hover {
+  background: #eef7fc;
+  color: #0b5e96;
 }
 
 .nav-item.active {
-  box-shadow: inset 3px 0 0 var(--smartdoc-primary);
+  background: #e9f5fc;
+  color: #0b5e96;
+  font-weight: 600;
 }
 
-.new-chat-nav {
-  margin-bottom: 12px;
-  border: 1px solid var(--smartdoc-border);
-  background: var(--smartdoc-surface);
-  color: var(--smartdoc-primary-active);
+.smartdoc-sidebar:not(.is-collapsed) .nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #0e74b8 0%, #06b6d4 100%);
 }
 
-.nav-section-label {
-  margin: 16px 12px 8px;
-  color: var(--smartdoc-text-muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .14em;
+.nav-item.active .nav-icon {
+  color: #0e74b8;
 }
 
-.nav-item:hover .el-icon,
-.nav-item.active .el-icon {
-  color: var(--smartdoc-primary-active);
+.nav-divider {
+  height: 1px;
+  margin: 8px 6px;
+  background: #e3eef4;
 }
 
-.nav-item.active .el-icon {
-  transform: scale(1.08);
+.conv-section {
+  margin-top: 8px;
 }
 
-.nav-item:active {
-  transform: translateX(2px) scale(.985);
+.conv-divider {
+  height: 1px;
+  margin: 4px 6px 10px;
+  background: #e3eef4;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .nav-item,
-  .nav-item .el-icon {
-    transition-duration: .01ms;
-  }
+.conv-empty {
+  padding: 20px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #8299ab;
 }
 
-.aside-bottom {
+.conv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conv-item {
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4a6277;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.conv-item:hover {
+  background: #eef7fc;
+  color: #102a43;
+}
+
+.conv-item.active {
+  background: #e9f5fc;
+  color: #0b5e96;
+  font-weight: 600;
+}
+
+.conv-icon {
   flex: 0 0 auto;
-  padding: 16px;
-  border-top: 1px solid var(--smartdoc-border);
-  background: rgba(255, 253, 249, .96);
+  font-size: 14px;
+  color: #7c95a8;
 }
 
-.aside-bottom :deep(.el-dropdown) {
+.conv-item.active .conv-icon {
+  color: #0e74b8;
+}
+
+.conv-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-del {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #8299ab;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.conv-item:hover .conv-del,
+.conv-item.active .conv-del {
+  opacity: 1;
+}
+
+.conv-del:hover {
+  background: #fcebec;
+  color: #c84b55;
+}
+
+.sb-bottom {
+  flex: 0 0 auto;
+  padding: 10px 10px 12px;
+  border-top: 1px solid #e3eef4;
+  background: #fafdfe;
+}
+
+.sb-bottom :deep(.el-dropdown) {
   width: 100%;
   display: block;
 }
 
-.user-profile {
+.user-card {
   width: 100%;
-  min-height: 48px;
-  padding: 8px;
+  padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   gap: 10px;
   background: transparent;
-  color: var(--smartdoc-text);
+  color: #102a43;
   cursor: pointer;
   text-align: left;
-  transition: background .18s ease;
+  transition: background 0.15s ease;
 }
 
-.user-profile:hover {
-  background: var(--smartdoc-primary-subtle);
+.smartdoc-sidebar.is-collapsed .user-card {
+  justify-content: center;
+  padding: 6px 0;
 }
 
-.sidebar-avatar {
+.user-card:hover {
+  background: #eef7fc;
+}
+
+.user-avatar {
   flex: 0 0 auto;
-  background: var(--smartdoc-primary);
-  color: #fff;
+  background: linear-gradient(135deg, #0e74b8 0%, #06b6d4 100%);
+  color: #ffffff;
+  font-size: 13px;
   font-weight: 700;
 }
 
-.username {
-  min-width: 0;
+.user-meta {
   flex: 1;
-  overflow: hidden;
-  color: #465249;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 600;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
-.more-icon {
+.user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #102a43;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-email {
+  font-size: 11px;
+  color: #8299ab;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-action-icon {
   flex: 0 0 auto;
-  color: var(--smartdoc-text-muted);
+  font-size: 15px;
+  color: #6e879b;
 }
 
 .danger-menu-item {
-  color: var(--smartdoc-danger) !important;
+  color: var(--smartdoc-danger, #c44e47) !important;
 }
 </style>

@@ -2,7 +2,7 @@
   <AppShell active="audit">
     <div class="audit-page">
       <header class="page-heading">
-        <div><h1><el-icon><DocumentChecked /></el-icon>日志审计</h1><p>查询知识库、文档、治理和模型路由的关键操作记录</p></div>
+        <div><h1><el-icon><DocumentChecked /></el-icon>日志审计</h1></div>
         <el-button @click="load"><el-icon><Refresh /></el-icon>刷新日志</el-button>
       </header>
       <section class="audit-panel">
@@ -96,13 +96,13 @@ onMounted(load)
 </script>
 
 <style scoped>
-.audit-page { max-width: 1500px; margin: 0 auto; padding: 32px 40px 48px; color: var(--smartdoc-text,#344038); }
-.page-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 21px; }.page-heading h1 { display: flex; align-items: center; gap: 11px; margin: 0; font-size: 28px; color: #303e35; }.page-heading h1 .el-icon { color: #4d6852; font-size: 29px; }.page-heading p { margin: 8px 0 0; color: #859186; font-size: 13px; }
-.audit-panel { padding: 18px 20px 15px; border: 1px solid #dae3d7; border-radius: 15px; background: rgba(255,253,249,.72); }.filters { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }.result-count { margin: 15px 0 5px; color: #94a094; font-size: 12px; }
-.actor { display: inline-flex; align-items: center; gap: 7px; color: #536457; font-size: 12px; }.actor .el-avatar { background: #e5eee1; color: #628061; font-size: 11px; }.action-label { color: #405345; font-weight: 600; font-size: 12px; }.target strong,.target small { display: block; }.target strong { color: #596b5c; font-size: 12px; }.target small { margin-top: 3px; color: #9aa59b; font-size: 11px; }
-.query-button { color: #fff !important; background: #55705a !important; border-color: #55705a !important; }
-.outcome { display: inline-block; padding: 3px 7px; border-radius: 5px; background: #edf4e8; color: #5e7b5f; font-size: 11px; }.outcome.failed { background: #f6ebe7; color: #9d6a5f; }
-.pagination-row { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; color: #9aa49b; font-size: 12px; }.empty-state { padding: 65px 20px; text-align: center; color: #909d91; }.empty-state > .el-icon { font-size: 36px; color: #b0beb0; }.empty-state h3 { margin: 10px 0 5px; color: #5f7161; }.empty-state p { margin: 0; font-size: 12px; }
-.raw-action { margin-left: 8px; color: #a0aaa1; font-size: 11px; }.detail-title { margin: 22px 0 9px; color: #4e6252; font-size: 14px; }.detail-json { margin: 0; padding: 15px; border-radius: 10px; background: #f5f5ef; color: #596a5b; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.7; }
+.audit-page { max-width: 1500px; margin: 0 auto; padding: 32px 40px 48px; color: var(--smartdoc-text,#102a43); }
+.page-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 21px; }.page-heading h1 { display: flex; align-items: center; gap: 11px; margin: 0; font-size: 28px; color: #102a43; }.page-heading h1 .el-icon { color: #3a546c; font-size: 29px; }.page-heading p { margin: 8px 0 0; color: #526a7e; font-size: 13px; }
+.audit-panel { padding: 18px 20px 15px; border: 1px solid #d5e8f2; border-radius: 15px; background: rgba(255, 255, 255, .72); }.filters { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }.result-count { margin: 15px 0 5px; color: #8299ab; font-size: 12px; }
+.actor { display: inline-flex; align-items: center; gap: 7px; color: #3a546c; font-size: 12px; }.actor .el-avatar { background: #e1f2fa; color: #526a7e; font-size: 11px; }.action-label { color: #1d3b55; font-weight: 600; font-size: 12px; }.target strong,.target small { display: block; }.target strong { color: #3a546c; font-size: 12px; }.target small { margin-top: 3px; color: #8299ab; font-size: 11px; }
+.query-button { color: #fff !important; background: #3a546c !important; border-color: #3a546c !important; }
+.outcome { display: inline-block; padding: 3px 7px; border-radius: 5px; background: #e9f5fc; color: #3a546c; font-size: 11px; }.outcome.failed { background: #f6ebe7; color: #9d6a5f; }
+.pagination-row { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; color: #8299ab; font-size: 12px; }.empty-state { padding: 65px 20px; text-align: center; color: #8299ab; }.empty-state > .el-icon { font-size: 36px; color: #9eb6c7; }.empty-state h3 { margin: 10px 0 5px; color: #3a546c; }.empty-state p { margin: 0; font-size: 12px; }
+.raw-action { margin-left: 8px; color: #8299ab; font-size: 11px; }.detail-title { margin: 22px 0 9px; color: #3a546c; font-size: 14px; }.detail-json { margin: 0; padding: 15px; border-radius: 10px; background: #e9f5fc; color: #3a546c; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.7; }
 @media(max-width:800px){.audit-page{padding:22px 15px}.page-heading{flex-direction:column;gap:12px}.filters{display:grid;grid-template-columns:1fr 1fr}.filters>*{width:100%!important}}
 </style>

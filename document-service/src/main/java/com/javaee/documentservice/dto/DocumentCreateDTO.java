@@ -28,4 +28,10 @@ public class DocumentCreateDTO {
     private String category;
 
     private List<String> tags;
+
+    private String contentHash;
+
+    private String sourceUrl;
+
+    private Boolean overwrite;
 }

@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
  * Creates the additive tables for knowledge bases, document governance, audit and
  * observability, and backfills the documents that existed before these features.
@@ -25,13 +27,148 @@ public class KnowledgeFeatureSchemaInitializer {
 
     public void init() {
         createKnowledgeBaseTable();
+        createDepartmentAndPermissionTables();
+        createKbFolderTables();
+        createInfoHubSpaceTables();
+        addUserEnterpriseColumns();
         addDocumentColumn();
         createGovernanceTable();
         createAuditTable();
+        addHybridEmbeddingColumns();
         createMonitoringTables();
         seedDefaultKnowledgeBase();
+        seedDefaultEnterpriseSpace();
+        ensureEnterpriseAdvancedTables();
         backfillDocuments();
-        log.info("知识库、文档治理与审计数据表已就绪");
+        log.info("知识库、企业空间(4表)、FAQ专库、图谱与文档治理数据表已就绪");
+    }
+
+    private void ensureEnterpriseAdvancedTables() {
+        try {
+            ensureColumnExists("knowledge_base", "kb_type",
+                    "ALTER TABLE knowledge_base ADD COLUMN kb_type VARCHAR(16) NOT NULL DEFAULT 'document' AFTER description");
+            ensureColumnExists("knowledge_base", "manager_user_ids_json",
+                    "ALTER TABLE knowledge_base ADD COLUMN manager_user_ids_json VARCHAR(1000) NULL AFTER owner_user_id");
+            ensureColumnExists("knowledge_base", "reviewer_user_ids_json",
+                    "ALTER TABLE knowledge_base ADD COLUMN reviewer_user_ids_json VARCHAR(1000) NULL AFTER manager_user_ids_json");
+            ensureColumnExists("knowledge_base", "editor_user_ids_json",
+                    "ALTER TABLE knowledge_base ADD COLUMN editor_user_ids_json VARCHAR(1000) NULL AFTER reviewer_user_ids_json");
+            ensureColumnExists("knowledge_base", "deleter_user_ids_json",
+                    "ALTER TABLE knowledge_base ADD COLUMN deleter_user_ids_json VARCHAR(1000) NULL AFTER editor_user_ids_json");
+            ensureColumnExists("document", "content_hash",
+                    "ALTER TABLE document ADD COLUMN content_hash VARCHAR(64) NULL AFTER file_id, ADD INDEX idx_doc_kb_hash (knowledge_base_id, content_hash)");
+            ensureColumnExists("document", "source_url",
+                    "ALTER TABLE document ADD COLUMN source_url VARCHAR(1000) NULL AFTER content_hash");
+            ensureColumnExists("kb_folder", "approval_required",
+                    "ALTER TABLE kb_folder ADD COLUMN approval_required TINYINT(1) NOT NULL DEFAULT 0 AFTER permission_mode");
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS sys_page_acl_policy (
+                      id VARCHAR(32) NOT NULL PRIMARY KEY,
+                      policy_json MEDIUMTEXT NOT NULL,
+                      updated_by BIGINT NULL,
+                      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """);
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS kb_folder_approval_request (
+                      id VARCHAR(64) NOT NULL PRIMARY KEY,
+                      knowledge_base_id VARCHAR(64) NOT NULL,
+                      folder_id VARCHAR(64) NULL,
+                      document_id VARCHAR(64) NOT NULL,
+                      document_title VARCHAR(255) NULL,
+                      action_type VARCHAR(16) NOT NULL,
+                      status VARCHAR(16) NOT NULL DEFAULT 'pending',
+                      requester_user_id BIGINT NOT NULL,
+                      requester_name VARCHAR(128) NULL,
+                      reviewer_user_id BIGINT NULL,
+                      reviewer_name VARCHAR(128) NULL,
+                      reason VARCHAR(500) NULL,
+                      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      reviewed_at DATETIME NULL,
+                      INDEX idx_far_status (status, created_at),
+                      INDEX idx_far_kb (knowledge_base_id, folder_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """);
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS kb_faq_entry (
+                      id VARCHAR(64) NOT NULL PRIMARY KEY,
+                      knowledge_base_id VARCHAR(64) NOT NULL,
+                      standard_question VARCHAR(500) NOT NULL,
+                      similar_questions_json TEXT NULL,
+                      negative_questions_json TEXT NULL,
+                      answer TEXT NOT NULL,
+                      category VARCHAR(64) NULL,
+                      direct_hit_enabled TINYINT(1) NOT NULL DEFAULT 1,
+                      hit_count INT NOT NULL DEFAULT 0,
+                      status TINYINT(1) NOT NULL DEFAULT 1,
+                      created_by BIGINT NULL,
+                      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                      INDEX idx_faq_kb_status (knowledge_base_id, status),
+                      INDEX idx_faq_updated (updated_at)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """);
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS kb_entity (
+                      id VARCHAR(64) NOT NULL PRIMARY KEY,
+                      knowledge_base_id VARCHAR(64) NOT NULL,
+                      name VARCHAR(128) NOT NULL,
+                      entity_type VARCHAR(32) NOT NULL DEFAULT 'CONCEPT',
+                      description VARCHAR(500) NULL,
+                      source_doc_id VARCHAR(64) NULL,
+                      weight INT NOT NULL DEFAULT 1,
+                      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      UNIQUE KEY uk_kb_entity_name (knowledge_base_id, name),
+                      INDEX idx_kb_entity_kb (knowledge_base_id, weight)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """);
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS kb_relation (
+                      id VARCHAR(64) NOT NULL PRIMARY KEY,
+                      knowledge_base_id VARCHAR(64) NOT NULL,
+                      source_entity VARCHAR(128) NOT NULL,
+                      relation_type VARCHAR(64) NOT NULL,
+                      target_entity VARCHAR(128) NOT NULL,
+                      evidence VARCHAR(500) NULL,
+                      source_doc_id VARCHAR(64) NULL,
+                      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      INDEX idx_kb_rel_kb (knowledge_base_id),
+                      INDEX idx_kb_rel_src (knowledge_base_id, source_entity),
+                      INDEX idx_kb_rel_tgt (knowledge_base_id, target_entity)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """);
+            jdbc.execute("""
+                    CREATE TABLE IF NOT EXISTS ai_agent_preset (
+                      id VARCHAR(64) NOT NULL PRIMARY KEY,
+                      name VARCHAR(100) NOT NULL,
+                      description VARCHAR(300) NULL,
+                      icon VARCHAR(32) NOT NULL DEFAULT 'ChatDotRound',
+                      system_prompt TEXT NOT NULL,
+                      default_kb_id VARCHAR(64) NULL,
+                      default_space_id VARCHAR(64) NULL,
+                      temperature DECIMAL(3,2) NOT NULL DEFAULT 0.20,
+                      web_search_enabled TINYINT(1) NOT NULL DEFAULT 0,
+                      is_builtin TINYINT(1) NOT NULL DEFAULT 0,
+                      created_by BIGINT NULL,
+                      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """);
+        } catch (Exception e) {
+            log.debug("初始化扩展表跳过: {}", e.getMessage());
+        }
+    }
+
+    private void ensureColumnExists(String table, String column, String alterSql) {
+        try {
+            Integer exists = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+                    """, Integer.class, table, column);
+            if (exists == null || exists == 0) {
+                jdbc.execute(alterSql);
+            }
+        } catch (Exception ignored) { }
     }
 
     private void createKnowledgeBaseTable() {
@@ -52,6 +189,175 @@ public class KnowledgeFeatureSchemaInitializer {
                   INDEX idx_kb_deleted (deleted, updated_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """);
+    }
+
+    private void createDepartmentAndPermissionTables() {
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS sys_department (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  name VARCHAR(128) NOT NULL,
+                  parent_id VARCHAR(64) NULL,
+                  wecom_dept_id BIGINT NULL,
+                  sort_order INT NOT NULL DEFAULT 0,
+                  status TINYINT(1) NOT NULL DEFAULT 1,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_dept_wecom (wecom_dept_id),
+                  INDEX idx_dept_parent (parent_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_permission (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  knowledge_base_id VARCHAR(64) NOT NULL,
+                  subject_type VARCHAR(16) NOT NULL,
+                  subject_id VARCHAR(64) NOT NULL,
+                  role VARCHAR(16) NOT NULL DEFAULT 'viewer',
+                  created_by BIGINT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_kb_subject (knowledge_base_id, subject_type, subject_id),
+                  INDEX idx_kb_perm_subject (subject_type, subject_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+    }
+
+    private void createKbFolderTables() {
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_folder (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  knowledge_base_id VARCHAR(64) NOT NULL,
+                  parent_id VARCHAR(64) NULL,
+                  name VARCHAR(128) NOT NULL,
+                  permission_mode VARCHAR(20) NOT NULL DEFAULT 'INHERIT',
+                  sort_order INT NOT NULL DEFAULT 0,
+                  created_by BIGINT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  INDEX idx_kb_folder_kb (knowledge_base_id, parent_id, sort_order),
+                  INDEX idx_kb_folder_mode (knowledge_base_id, permission_mode)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_folder_permission (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  folder_id VARCHAR(64) NOT NULL,
+                  subject_type VARCHAR(16) NOT NULL,
+                  subject_id VARCHAR(64) NOT NULL,
+                  role VARCHAR(16) NOT NULL DEFAULT 'viewer',
+                  created_by BIGINT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_folder_subject (folder_id, subject_type, subject_id),
+                  INDEX idx_folder_perm_subject (subject_type, subject_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        try {
+            Integer idx = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='document' AND INDEX_NAME='idx_document_kb_folder'",
+                    Integer.class);
+            if (idx == null || idx == 0) {
+                jdbc.execute("ALTER TABLE document ADD INDEX idx_document_kb_folder (knowledge_base_id, folder_id)");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void createInfoHubSpaceTables() {
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_space (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  name VARCHAR(128) NOT NULL,
+                  description VARCHAR(500) NULL,
+                  owner_user_id BIGINT NULL,
+                  wecom_dept_id BIGINT NULL,
+                  invite_code VARCHAR(32) NULL,
+                  invite_code_expires_at DATETIME NULL,
+                  invite_code_validity_days SMALLINT NOT NULL DEFAULT 7,
+                  default_member_role VARCHAR(20) NOT NULL DEFAULT 'viewer',
+                  require_approval TINYINT(1) NOT NULL DEFAULT 0,
+                  member_limit INT NOT NULL DEFAULT 0,
+                  is_primary TINYINT(1) NOT NULL DEFAULT 0,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  deleted_at DATETIME NULL,
+                  UNIQUE KEY uk_kb_space_invite (invite_code),
+                  UNIQUE KEY uk_kb_space_wecom_dept (wecom_dept_id),
+                  INDEX idx_kb_space_owner (owner_user_id),
+                  INDEX idx_kb_space_deleted (deleted_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_space_member (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  space_id VARCHAR(64) NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  role VARCHAR(20) NOT NULL DEFAULT 'viewer',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_space_member (space_id, user_id),
+                  INDEX idx_space_member_user (user_id),
+                  INDEX idx_space_member_role (role)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_space_share (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  knowledge_base_id VARCHAR(64) NOT NULL,
+                  space_id VARCHAR(64) NOT NULL,
+                  shared_by_user_id BIGINT NULL,
+                  permission VARCHAR(20) NOT NULL DEFAULT 'viewer',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  deleted_at DATETIME NULL,
+                  UNIQUE KEY uk_kb_space_share (knowledge_base_id, space_id),
+                  INDEX idx_kb_share_space (space_id, deleted_at),
+                  INDEX idx_kb_share_kb (knowledge_base_id, deleted_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS kb_space_join_request (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  space_id VARCHAR(64) NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                  requested_role VARCHAR(20) NOT NULL DEFAULT 'viewer',
+                  message VARCHAR(500) NULL,
+                  reviewed_by BIGINT NULL,
+                  reviewed_at DATETIME NULL,
+                  review_message VARCHAR(500) NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  INDEX idx_space_join_space_status (space_id, status),
+                  INDEX idx_space_join_user (user_id, status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+    }
+
+    private void addUserEnterpriseColumns() {
+        addColumnIfMissing("user", "dept_id", "ALTER TABLE `user` ADD COLUMN dept_id VARCHAR(64) NULL");
+        addColumnIfMissing("user", "wecom_user_id", "ALTER TABLE `user` ADD COLUMN wecom_user_id VARCHAR(128) NULL");
+        addColumnIfMissing("user", "wecom_status", "ALTER TABLE `user` ADD COLUMN wecom_status TINYINT(1) NULL");
+    }
+
+    private void addHybridEmbeddingColumns() {
+        addColumnIfMissing("hybrid_routing_config", "local_embedding_model",
+                "ALTER TABLE hybrid_routing_config ADD COLUMN local_embedding_model VARCHAR(128) NOT NULL DEFAULT 'qwen2.5:3b'");
+        addColumnIfMissing("hybrid_routing_config", "local_embedding_base_url",
+                "ALTER TABLE hybrid_routing_config ADD COLUMN local_embedding_base_url VARCHAR(255) NOT NULL DEFAULT 'http://host.docker.internal:11434'");
+        addColumnIfMissing("hybrid_routing_config", "local_embedding_required",
+                "ALTER TABLE hybrid_routing_config ADD COLUMN local_embedding_required TINYINT(1) NOT NULL DEFAULT 0");
+        jdbc.update("""
+                UPDATE hybrid_routing_config
+                SET local_embedding_model='qwen2.5:3b', local_embedding_required=0
+                WHERE id=1 AND updated_by IS NULL AND local_embedding_model='bge-m3:latest'
+                """);
+    }
+
+    private void addColumnIfMissing(String table, String column, String alterSql) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?",
+                Integer.class, table, column);
+        if (count == null || count == 0) {
+            jdbc.execute(alterSql);
+        }
     }
 
     private void addDocumentColumn() {
@@ -186,6 +492,84 @@ public class KnowledgeFeatureSchemaInitializer {
                   INDEX idx_kb_msg_conversation (conversation_id, id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS wecom_bot_session (
+                  wecom_user_id VARCHAR(128) NOT NULL,
+                  chat_id VARCHAR(128) NOT NULL DEFAULT 'direct',
+                  conversation_id VARCHAR(64) NULL,
+                  knowledge_base_id VARCHAR(64) NOT NULL DEFAULT 'default',
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (wecom_user_id, chat_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS qa_feedback (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  trace_id VARCHAR(64) NULL,
+                  conversation_id VARCHAR(64) NULL,
+                  knowledge_base_id VARCHAR(64) NOT NULL DEFAULT 'default',
+                  user_id BIGINT NULL,
+                  channel VARCHAR(20) NOT NULL DEFAULT 'web',
+                  rating VARCHAR(16) NOT NULL,
+                  category VARCHAR(40) NULL,
+                  question LONGTEXT NULL,
+                  original_answer LONGTEXT NULL,
+                  correction LONGTEXT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'open',
+                  promoted_document_id VARCHAR(64) NULL,
+                  resolved_by BIGINT NULL,
+                  resolved_at DATETIME NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  INDEX idx_qa_fb_status (status, created_at),
+                  INDEX idx_qa_fb_kb (knowledge_base_id, rating),
+                  INDEX idx_qa_fb_trace (trace_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS wecom_alert_log (
+                  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                  alert_type VARCHAR(40) NOT NULL,
+                  tier VARCHAR(20) NOT NULL DEFAULT 'info',
+                  target_id VARCHAR(128) NULL,
+                  recipients VARCHAR(500) NULL,
+                  title VARCHAR(200) NOT NULL,
+                  content TEXT NULL,
+                  delivered TINYINT(1) NOT NULL DEFAULT 0,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  INDEX idx_wecom_alert_created (created_at),
+                  INDEX idx_wecom_alert_type (alert_type, tier)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS open_api_key (
+                  id VARCHAR(64) NOT NULL PRIMARY KEY,
+                  name VARCHAR(128) NOT NULL,
+                  key_prefix VARCHAR(24) NOT NULL,
+                  key_hash VARCHAR(64) NOT NULL,
+                  scopes VARCHAR(255) NOT NULL DEFAULT 'retrieve,chat',
+                  allowed_kb_ids TEXT NOT NULL,
+                  rate_limit_rpm INT NOT NULL DEFAULT 60,
+                  status TINYINT(1) NOT NULL DEFAULT 1,
+                  expires_at DATETIME NULL,
+                  last_used_at DATETIME NULL,
+                  created_by BIGINT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_open_api_key_hash (key_hash),
+                  INDEX idx_open_api_status (status, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS open_api_external_doc (
+                  api_key_id VARCHAR(64) NOT NULL,
+                  external_id VARCHAR(128) NOT NULL,
+                  knowledge_base_id VARCHAR(64) NOT NULL,
+                  document_id VARCHAR(64) NOT NULL,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (api_key_id, external_id),
+                  INDEX idx_open_ext_doc (document_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """);
     }
 
     private void seedDefaultKnowledgeBase() {
@@ -195,6 +579,42 @@ public class KnowledgeFeatureSchemaInitializer {
                 VALUES
                   ('default', '默认知识库', '用于收纳历史文档以及未指定知识库的文档', NULL, 'ORGANIZATION', 'INTERNAL', 0)
                 """);
+    }
+
+    private void seedDefaultEnterpriseSpace() {
+        try {
+            List<Long> admins = jdbc.query(
+                    "SELECT id FROM `user` WHERE LOWER(role)='admin' AND status=1 ORDER BY id ASC LIMIT 1",
+                    (rs, n) -> rs.getLong("id"));
+            if (admins.isEmpty()) {
+                // Fresh database: wait for first registrant to become admin and initialize the primary enterprise space.
+                return;
+            }
+            Long primaryAdminId = admins.get(0);
+            Integer spaceCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM kb_space WHERE deleted_at IS NULL", Integer.class);
+            if (spaceCount == null || spaceCount == 0) {
+                String code = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+                jdbc.update("""
+                        INSERT INTO kb_space
+                          (id, name, description, owner_user_id, invite_code, invite_code_expires_at,
+                           invite_code_validity_days, default_member_role, require_approval, member_limit, is_primary)
+                        VALUES
+                          ('space-default', '企业默认空间', '系统默认企业知识空间，支持通过邀请链接邀请成员注册加入', ?, ?,
+                           DATE_ADD(NOW(), INTERVAL 30 DAY), 30, 'viewer', 0, 0, 1)
+                        """, primaryAdminId, code);
+                jdbc.update("""
+                        INSERT IGNORE INTO kb_space_member (id, space_id, user_id, role)
+                        SELECT CONCAT('spm-', REPLACE(UUID(), '-', '')), 'space-default', id,
+                               CASE WHEN LOWER(role)='admin' THEN 'admin' ELSE 'viewer' END
+                        FROM `user` WHERE status=1
+                        """);
+                jdbc.update("""
+                        INSERT IGNORE INTO kb_space_share (id, knowledge_base_id, space_id, shared_by_user_id, permission)
+                        VALUES ('sps-default', 'default', 'space-default', ?, 'viewer')
+                        """, primaryAdminId);
+            }
+        } catch (Exception ignored) { }
     }
 
     private void backfillDocuments() {

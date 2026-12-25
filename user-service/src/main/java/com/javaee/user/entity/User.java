@@ -37,6 +37,15 @@ public class User {
 
     private String role;
 
+    // 所属部门 ID（支持企业部门级知识库权限隔离）
+    private String deptId;
+
+    // 企业微信成员 UserID（支持企微扫码免登、通讯录同步与离职联动停权）
+    private String wecomUserId;
+
+    // 企业微信成员状态（1=已激活, 2=已禁用, 4=未激活, 5=退出企业）
+    private Integer wecomStatus;
+
     // 状态（0:禁用, 1:启用）
     private Integer status;
 

@@ -11,11 +11,17 @@ import com.javaee.user.vo.UserVO;
 import com.javaee.user.vo.RefreshTokenVO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * @description: 用户服务
  */
 public interface UserService extends IService<User> {
+    /**
+     * 获取当前注册策略（是否已初始化首个管理员、是否仅限邀请链接注册）
+     */
+    Map<String, Object> getRegistrationPolicy();
+
     /**
      * 用户登录
      * @param loginDTO 登录信息
@@ -54,6 +60,10 @@ public interface UserService extends IService<User> {
     void logout(String accessToken, String refreshToken);
 
     void forceLogout(Long operatorId, Long targetUserId);
+
+    List<Map<String, Object>> listAdminAccounts(Long operatorId);
+
+    Map<String, Object> updateAccountStatus(Long operatorId, Long targetUserId, int status);
 
     String requestPasswordReset(String account);
 

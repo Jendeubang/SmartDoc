@@ -1,7 +1,10 @@
+# syntax=docker/dockerfile:1.7
 FROM node:20-alpine AS frontend-build
 WORKDIR /build
 COPY vue-test-app/package*.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    npm config set registry https://registry.npmmirror.com && \
+    npm ci --prefer-offline --no-audit --no-fund
 COPY vue-test-app/ ./
 RUN npm run build
 

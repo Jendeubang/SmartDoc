@@ -7,6 +7,7 @@ package com.javaee.aiservice.controller;
 
 import com.javaee.aiservice.agent.ChatService;
 import com.javaee.aiservice.client.DocumentServiceClient;
+import com.javaee.aiservice.faq.FaqLibraryService;
 import com.javaee.aiservice.rag.DocumentSegmenter;
 import com.javaee.aiservice.rag.KnowledgeBase;
 import com.javaee.aiservice.rag.PermissionAwareRagService;
@@ -14,6 +15,8 @@ import com.javaee.aiservice.rag.Reranker;
 import com.javaee.aiservice.rag.VectorStore;
 import com.javaee.aiservice.security.RequestUserContext;
 import com.javaee.aiservice.service.HybridRoutingService;
+import com.javaee.aiservice.service.KbChatService;
+import com.javaee.common.exception.BusinessException;
 import com.javaee.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -61,6 +64,12 @@ public class RagController {
     @Autowired
     private HybridRoutingService hybridRouting;
 
+    @Autowired(required = false)
+    private KbChatService kbChatService;
+
+    @Autowired(required = false)
+    private FaqLibraryService faqLibraryService;
+
     /**
      * 文档索引
      */
@@ -104,11 +113,14 @@ public class RagController {
      * 基础向量检索
      */
     @GetMapping("/search")
-    @Operation(summary = "基础检索", description = "使用向量相似度搜索知识库")
+    @Operation(summary = "基础检索", description = "使用向量相似度搜索知识库（涉密库自动锁定本地检索）")
     public Result<List<Map<String, Object>>> search(
             @Parameter(description = "查询词") @RequestParam String query,
             @Parameter(description = "返回数量") @RequestParam(defaultValue = "5") int topK,
             @Parameter(description = "知识库ID") @RequestParam(defaultValue = "default") String knowledgeBaseId) {
+        if (isLocalOnlyKb(knowledgeBaseId)) {
+            return Result.success(permissionAwareRag.localHybridSearch(query, limitTopK(topK), knowledgeBaseId));
+        }
         List<Map<String, Object>> results = permissionAwareRag.search(query, limitTopK(topK), knowledgeBaseId,
                 DocumentSegmenter.StrategyType.CHAPTER);
         return Result.success(results);
@@ -118,11 +130,14 @@ public class RagController {
      * 混合检索（向量检索 + BM25）
      */
     @GetMapping("/search/hybrid")
-    @Operation(summary = "混合检索", description = "使用向量检索和BM25检索的混合方式搜索")
+    @Operation(summary = "混合检索", description = "使用向量检索和BM25检索的混合方式搜索（涉密库强制本地混合检索）")
     public Result<List<Map<String, Object>>> hybridSearch(
             @Parameter(description = "查询词") @RequestParam String query,
             @Parameter(description = "返回数量") @RequestParam(defaultValue = "5") int topK,
             @Parameter(description = "知识库ID") @RequestParam(defaultValue = "default") String knowledgeBaseId) {
+        if (isLocalOnlyKb(knowledgeBaseId)) {
+            return Result.success(permissionAwareRag.localHybridSearch(query, limitTopK(topK), knowledgeBaseId));
+        }
         List<Map<String, Object>> results = permissionAwareRag.hybridSearch(query, limitTopK(topK), knowledgeBaseId,
                 DocumentSegmenter.StrategyType.CHAPTER);
         return Result.success(results);
@@ -132,13 +147,16 @@ public class RagController {
      * 混合检索加重排序
      */
     @GetMapping("/search/hybrid/rerank")
-    @Operation(summary = "混合检索加重排序", description = "混合检索后使用指定策略进行重排序")
+    @Operation(summary = "混合检索加重排序", description = "混合检索后使用指定策略进行重排序（涉密库禁止云端重排）")
     public Result<List<Map<String, Object>>> hybridSearchWithRerank(
             @Parameter(description = "查询词") @RequestParam String query,
             @Parameter(description = "返回数量") @RequestParam(defaultValue = "5") int topK,
             @Parameter(description = "重排序策略: BM25_FUSION, CROSS_ENCODER, HYBRID")
             @RequestParam(defaultValue = "HYBRID") String strategy,
             @Parameter(description = "知识库ID") @RequestParam(defaultValue = "default") String knowledgeBaseId) {
+        if (isLocalOnlyKb(knowledgeBaseId)) {
+            return Result.success(permissionAwareRag.localHybridSearch(query, limitTopK(topK), knowledgeBaseId));
+        }
 
         Reranker.RerankStrategy rerankStrategy;
         try {
@@ -150,6 +168,83 @@ public class RagController {
         List<Map<String, Object>> results = permissionAwareRag.hybridSearchWithRerank(query, limitTopK(topK), knowledgeBaseId,
                 rerankStrategy, DocumentSegmenter.StrategyType.CHAPTER);
         return Result.success(results);
+    }
+
+    /**
+     * Item 5: 知识库检索命中测试台（透明展示 BM25 / 向量 / 融合分、父子分段与扩展关键词）
+     */
+    @PostMapping("/hit-test")
+    @Operation(summary = "检索命中测试台", description = "诊断测试问题在指定知识库中的召回切片、分数构成、扩展关键词及 FAQ 直出命中")
+    public Result<Map<String, Object>> hitTest(@RequestBody Map<String, Object> body) {
+        String query = body.get("query") == null ? "" : String.valueOf(body.get("query")).trim();
+        if (query.isEmpty()) {
+            throw new BusinessException("测试问题不能为空");
+        }
+        String kbId = permissionAwareRag.normalizeKnowledgeBaseId(
+                body.get("knowledgeBaseId") == null ? "default" : String.valueOf(body.get("knowledgeBaseId")));
+        int topK = body.get("topK") instanceof Number n ? limitTopK(n.intValue()) : 5;
+        long started = System.currentTimeMillis();
+
+        boolean localOnly = isLocalOnlyKb(kbId);
+        FaqLibraryService.FaqMatch faqHit = faqLibraryService == null
+                ? null : faqLibraryService.findDirectHit(query, List.of(kbId));
+
+        List<Map<String, Object>> rawHits = localOnly
+                ? permissionAwareRag.localHybridSearch(query, topK, kbId)
+                : permissionAwareRag.hybridSearchWithRerank(query, topK, kbId,
+                        Reranker.RerankStrategy.HYBRID, DocumentSegmenter.StrategyType.CHAPTER);
+
+        List<String> expandedKeywords = List.of();
+        String queryExpansionMode = "none";
+        List<Map<String, Object>> hits = new java.util.ArrayList<>();
+        int rank = 1;
+        for (Map<String, Object> raw : rawHits) {
+            if (expandedKeywords.isEmpty() && raw.get("expandedKeywords") instanceof List<?> list && !list.isEmpty()) {
+                expandedKeywords = list.stream().map(String::valueOf).toList();
+            }
+            if ("none".equals(queryExpansionMode) && raw.get("queryExpansionMode") != null) {
+                queryExpansionMode = String.valueOf(raw.get("queryExpansionMode"));
+            }
+            String docId = raw.get("documentId") == null ? String.valueOf(raw.get("id")) : String.valueOf(raw.get("documentId"));
+            String title = docId;
+            try {
+                Map<String, Object> doc = documentServiceClient.getDocument(docId);
+                if (doc != null && doc.get("title") != null) title = String.valueOf(doc.get("title"));
+            } catch (Exception ignored) { }
+
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("rank", rank++);
+            item.put("segmentId", raw.get("id"));
+            item.put("documentId", docId);
+            item.put("title", title);
+            item.put("parentTitle", raw.get("parentTitle"));
+            item.put("parentExpanded", Boolean.TRUE.equals(raw.get("parentExpanded")));
+            item.put("matchedChildSnippet", raw.get("matchedChildSnippet"));
+            item.put("content", raw.get("content"));
+            item.put("score", raw.getOrDefault("finalScore", raw.getOrDefault("similarity", 0)));
+            item.put("bm25Score", raw.get("bm25Score"));
+            item.put("vectorScore", raw.get("vectorSimilarity"));
+            hits.add(item);
+        }
+
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("query", query);
+        out.put("knowledgeBaseId", kbId);
+        out.put("routeMode", localOnly ? "LOCAL_ONLY (BM25 + qwen2.5:3b)" : "HYBRID_RERANK");
+        out.put("localOnly", localOnly);
+        out.put("durationMs", System.currentTimeMillis() - started);
+        out.put("expandedKeywords", expandedKeywords);
+        out.put("queryExpansionMode", queryExpansionMode);
+        if (faqHit != null) {
+            out.put("faqDirectHit", Map.of(
+                    "id", faqHit.id(),
+                    "standardQuestion", faqHit.standardQuestion(),
+                    "answer", faqHit.answer(),
+                    "score", faqHit.score()
+            ));
+        }
+        out.put("hits", hits);
+        return Result.success(out);
     }
 
     /**
@@ -179,23 +274,25 @@ public class RagController {
             return Result.fail("无效的重排序策略: " + strategy);
         }
 
-        // 使用混合检索加重排序获取相关文档
-        List<Map<String, Object>> results = permissionAwareRag.hybridSearchWithRerank(question, 3, knowledgeBaseId,
-                rerankStrategy, DocumentSegmenter.StrategyType.CHAPTER);
+        boolean localOnly = isLocalOnlyKb(knowledgeBaseId);
+        List<Map<String, Object>> results = localOnly
+                ? permissionAwareRag.localHybridSearch(question, 3, knowledgeBaseId)
+                : permissionAwareRag.hybridSearchWithRerank(question, 3, knowledgeBaseId,
+                        rerankStrategy, DocumentSegmenter.StrategyType.CHAPTER);
 
         StringBuilder context = new StringBuilder();
         for (Map<String, Object> result : results) {
             context.append(result.get("content")).append("\n\n");
         }
 
-        String answerText = generateAnswer(question, context.toString(), strategy);
+        String answerText = generateAnswer(question, context.toString(), strategy, localOnly);
 
         Map<String, Object> answer = Map.of(
             "question", question,
             "context", context.toString(),
             "answer", answerText,
             "sources", results.stream().map(r -> r.get("id")).toList(),
-            "retrievalStrategy", strategy
+            "retrievalStrategy", localOnly ? "LOCAL_HYBRID" : strategy
         );
 
         return Result.success(answer);
@@ -251,12 +348,55 @@ public class RagController {
      * 获取文档分段列表
      */
     @GetMapping("/document/{documentId}/segments")
-    @Operation(summary = "获取文档分段", description = "获取文档的分段列表")
+    @Operation(summary = "获取文档分段", description = "获取文档的分段列表（含父子分段标题、字符/Token估算与来源类型）")
     public Result<List<Map<String, Object>>> getDocumentSegments(
             @Parameter(description = "文档ID") @PathVariable String documentId) {
         permissionAwareRag.assertCanRead(documentId);
         List<Map<String, Object>> segments = knowledgeBase.getDocumentSegments(documentId);
         return Result.success(segments);
+    }
+
+    /**
+     * P1 手工修剪：编辑单个切片内容
+     */
+    @PutMapping("/document/{documentId}/segments/{segmentId}")
+    @Operation(summary = "编辑文档切片", description = "手工修正指定切片标题与正文，并同步更新本地 BM25 与向量索引")
+    public Result<Map<String, Object>> updateDocumentSegment(
+            @PathVariable String documentId,
+            @PathVariable String segmentId,
+            @RequestBody Map<String, Object> body) {
+        permissionAwareRag.assertCanIndex(documentId);
+        String title = body.get("title") == null ? null : String.valueOf(body.get("title"));
+        String content = body.get("content") == null ? null : String.valueOf(body.get("content"));
+        return Result.success(knowledgeBase.updateSegment(documentId, segmentId, title, content));
+    }
+
+    /**
+     * P1 手工修剪：删除脏切片
+     */
+    @DeleteMapping("/document/{documentId}/segments/{segmentId}")
+    @Operation(summary = "删除文档切片", description = "从知识库索引中删除单个脏切片或冗余切片")
+    public Result<Void> deleteDocumentSegment(
+            @PathVariable String documentId,
+            @PathVariable String segmentId) {
+        permissionAwareRag.assertCanIndex(documentId);
+        knowledgeBase.deleteSegment(documentId, segmentId);
+        return Result.success();
+    }
+
+    /**
+     * P1 手工修剪：向文档追加标准 FAQ 切片
+     */
+    @PostMapping("/document/{documentId}/segments/faq")
+    @Operation(summary = "补充 FAQ 切片", description = "为指定文档手工补充一条标准问答 FAQ 切片并立即生效")
+    public Result<Map<String, Object>> addFaqSegment(
+            @PathVariable String documentId,
+            @RequestBody Map<String, Object> body) {
+        permissionAwareRag.assertCanIndex(documentId);
+        String question = body.get("question") == null ? null : String.valueOf(body.get("question"));
+        String answer = body.get("answer") == null ? null : String.valueOf(body.get("answer"));
+        String kbId = body.get("knowledgeBaseId") == null ? "default" : String.valueOf(body.get("knowledgeBaseId"));
+        return Result.success(knowledgeBase.addFaqSegment(documentId, question, answer, userMetadata(documentId, kbId)));
     }
 
     /**
@@ -280,7 +420,7 @@ public class RagController {
         return Result.success(strategies);
     }
 
-    private String generateAnswer(String question, String context, String strategy) {
+    private String generateAnswer(String question, String context, String strategy, boolean localOnly) {
         if (context == null || context.trim().isEmpty()) {
             return "知识库中未找到相关信息。";
         }
@@ -301,7 +441,26 @@ public class RagController {
                 请给出清晰、准确、结构化的中文回答。
                 """, strategy, context, question);
 
+        if (localOnly) {
+            if (kbChatService == null) {
+                throw new BusinessException("本地推理服务未初始化，已阻止涉密问答回退云端");
+            }
+            return kbChatService.callLocalChatDirect(hybridRouting.getConfig(), prompt);
+        }
         return chatService.callChatApi(prompt);
+    }
+
+    private boolean isLocalOnlyKb(String knowledgeBaseId) {
+        if (hybridRouting == null || documentServiceClient == null) return false;
+        String normalizedKb = permissionAwareRag.normalizeKnowledgeBaseId(knowledgeBaseId);
+        Map<String, Object> kb = documentServiceClient.getKnowledgeBase(normalizedKb);
+        String sensitivity = hybridRouting.normalizeLevel(kb.get("sensitivityLevel") == null
+                ? "RESTRICTED" : String.valueOf(kb.get("sensitivityLevel")));
+        boolean localOnly = hybridRouting.requiresLocal(sensitivity, hybridRouting.getConfig());
+        if (localOnly && Boolean.TRUE.equals(kb.get("reindexRequired"))) {
+            throw new BusinessException("该知识库密级已变更为涉密，请先清理云端旧索引并完成本地重建索引后再检索");
+        }
+        return localOnly;
     }
 
     private Map<String, Object> userMetadata(String documentId, String knowledgeBaseId) {

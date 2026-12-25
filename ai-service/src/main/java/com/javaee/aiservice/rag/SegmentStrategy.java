@@ -26,6 +26,10 @@ public interface SegmentStrategy {
         // [NEW] 前后相邻分块链接，用于检索时的上下文贯通
         private String prevChunkId;
         private String nextChunkId;
+        // [P2] 父子分段元数据：小块用于精准召回，完整父段用于送入本地 3B/云端大模型生成回答
+        private String parentId;
+        private String parentTitle;
+        private String parentContent;
 
         public Segment(String documentId, String content, int index) {
             this.segmentId = generateSegmentId(documentId, index);
@@ -65,5 +69,11 @@ public interface SegmentStrategy {
         public void setPrevChunkId(String prevChunkId) { this.prevChunkId = prevChunkId; }
         public String getNextChunkId() { return nextChunkId; }
         public void setNextChunkId(String nextChunkId) { this.nextChunkId = nextChunkId; }
+        public String getParentId() { return parentId; }
+        public void setParentId(String parentId) { this.parentId = parentId; }
+        public String getParentTitle() { return parentTitle; }
+        public void setParentTitle(String parentTitle) { this.parentTitle = parentTitle; }
+        public String getParentContent() { return parentContent; }
+        public void setParentContent(String parentContent) { this.parentContent = parentContent; }
     }
 }

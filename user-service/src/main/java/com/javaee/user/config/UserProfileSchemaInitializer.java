@@ -24,6 +24,9 @@ public class UserProfileSchemaInitializer implements ApplicationRunner {
             addColumnIfMissing(connection, statement, "nickname", "ALTER TABLE user ADD COLUMN nickname VARCHAR(50) NULL AFTER phone");
             addColumnIfMissing(connection, statement, "signature", "ALTER TABLE user ADD COLUMN signature VARCHAR(160) NULL AFTER nickname");
             addColumnIfMissing(connection, statement, "avatar_file_id", "ALTER TABLE user ADD COLUMN avatar_file_id VARCHAR(128) NULL AFTER signature");
+            addColumnIfMissing(connection, statement, "dept_id", "ALTER TABLE user ADD COLUMN dept_id VARCHAR(64) NULL");
+            addColumnIfMissing(connection, statement, "wecom_user_id", "ALTER TABLE user ADD COLUMN wecom_user_id VARCHAR(128) NULL");
+            addColumnIfMissing(connection, statement, "wecom_status", "ALTER TABLE user ADD COLUMN wecom_status TINYINT(1) NULL");
         }
     }
 

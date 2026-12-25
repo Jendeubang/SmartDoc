@@ -1,0 +1,687 @@
+/*
+ * SmartDoc 方案 B · 青蓝星光主题（Cyan-Blue）
+ *
+ * 与 SmartDoc 头像（深海蓝 → 科技海蓝 → 青蓝微光）1:1 呼应，
+ * 采用极轻冰川白背景承载纯白卡片，把视觉焦点完全让给知识库与文档正文。
+ * 原莫兰迪鼠尾草绿主题保留在 morandi-sage-theme.css，紫色主题保留在 morandi-theme.css。
+ */
+
+html[data-smartdoc-theme="cyan-blue"] {
+  --sd-primary: #0e74b8;
+  --sd-primary-hover: #0a5e96;
+  --sd-primary-active: #084d7a;
+  --sd-primary-soft: #e1f2fa;
+  --sd-primary-lighter: #e9f5fc;
+  --sd-primary-subtle: #f2f9fd;
+  --sd-cyan: #06b6d4;
+  --sd-cyan-border: #67cfe6;
+  --sd-page: #f6fafc;
+  --sd-sidebar: #fafdfe;
+  --sd-surface: #ffffff;
+  --sd-surface-muted: #f5fbfd;
+  --sd-border: #e3eef4;
+  --sd-border-strong: #bbd9e9;
+  --sd-border-hover: #9ed6ea;
+  --sd-text: #102a43;
+  --sd-text-secondary: #526a7e;
+  --sd-text-muted: #8299ab;
+  --sd-accent: #c5933a;
+  --sd-success: #168a62;
+  --sd-warning: #c0842a;
+  --sd-danger: #c84b55;
+  --sd-shadow: 0 8px 24px rgba(14, 116, 184, 0.07);
+  --sd-accent-bar: linear-gradient(180deg, #0e74b8 0%, #06b6d4 100%);
+
+  --sd-bg: var(--sd-page);
+  --sd-pink: var(--sd-primary-soft);
+  --sd-lavender: #3d93cc;
+  --sd-lavender-deep: var(--sd-primary);
+
+  --el-color-primary: #0e74b8;
+  --el-color-primary-light-3: #3d93cc;
+  --el-color-primary-light-5: #72b3de;
+  --el-color-primary-light-7: #a8d2ec;
+  --el-color-primary-light-8: #c6e3f4;
+  --el-color-primary-light-9: #e9f5fc;
+  --el-color-primary-dark-2: #0a5e96;
+  --el-color-success: var(--sd-success);
+  --el-color-warning: var(--sd-warning);
+  --el-color-danger: var(--sd-danger);
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f6fafc;
+  --el-fill-color: #eef5f9;
+  --el-fill-color-light: #f3f9fc;
+  --el-fill-color-lighter: #f8fbfd;
+  --el-fill-color-blank: #ffffff;
+  --el-border-color: #e3eef4;
+  --el-border-color-light: #eaf2f7;
+  --el-border-color-lighter: #f0f6fa;
+  --el-text-color-primary: #102a43;
+  --el-text-color-regular: #526a7e;
+  --el-text-color-secondary: #8299ab;
+}
+
+html[data-smartdoc-theme="cyan-blue"],
+html[data-smartdoc-theme="cyan-blue"] body,
+html[data-smartdoc-theme="cyan-blue"] #app {
+  background: var(--sd-page) !important;
+  color: var(--sd-text) !important;
+}
+
+/* Element Plus：统一青蓝交互色 */
+html[data-smartdoc-theme="cyan-blue"] .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  --el-button-text-color: #ffffff !important;
+  --el-button-bg-color: var(--sd-primary) !important;
+  --el-button-border-color: var(--sd-primary) !important;
+  --el-button-hover-text-color: #ffffff !important;
+  --el-button-hover-bg-color: var(--sd-primary-hover) !important;
+  --el-button-hover-border-color: var(--sd-primary-hover) !important;
+  --el-button-active-text-color: #ffffff !important;
+  --el-button-active-bg-color: var(--sd-primary-active) !important;
+  --el-button-active-border-color: var(--sd-primary-active) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-button--primary.is-plain {
+  color: #0b5e96 !important;
+  background: #e9f5fc !important;
+  border-color: #b5d9ee !important;
+  --el-button-text-color: #0b5e96 !important;
+  --el-button-bg-color: #e9f5fc !important;
+  --el-button-border-color: #b5d9ee !important;
+  --el-button-hover-text-color: #ffffff !important;
+  --el-button-hover-bg-color: var(--sd-primary) !important;
+  --el-button-hover-border-color: var(--sd-primary) !important;
+  --el-button-active-text-color: #ffffff !important;
+  --el-button-active-bg-color: var(--sd-primary-active) !important;
+  --el-button-active-border-color: var(--sd-primary-active) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-button--primary.is-text,
+html[data-smartdoc-theme="cyan-blue"] .el-button--primary.is-link {
+  color: var(--sd-primary) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-button--primary:not(.is-text):not(.is-link):hover,
+html[data-smartdoc-theme="cyan-blue"] .el-button--primary:not(.is-text):not(.is-link):focus-visible {
+  color: #ffffff !important;
+  border-color: var(--sd-primary-hover) !important;
+  background: var(--sd-primary-hover) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-button:not(.is-link):not(.is-text):not(.el-button--danger):not(.el-button--warning):not(.el-button--success):not(.el-button--primary):hover,
+html[data-smartdoc-theme="cyan-blue"] .el-button:not(.is-link):not(.is-text):not(.el-button--danger):not(.el-button--warning):not(.el-button--success):not(.el-button--primary):focus-visible {
+  color: #0b5e96 !important;
+  border-color: var(--sd-border-hover) !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-plain:not(.is-text):not(.is-link):not(.el-button--danger):not(.el-button--warning):not(.el-button--success):hover {
+  color: #0b5e96;
+  border-color: var(--sd-border-hover);
+  background: var(--sd-primary-lighter);
+}
+
+/* 所有文字按钮与链接按钮（is-link / is-text）：永不出现方框，悬停仅高亮青蓝文字 */
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-link,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-text,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-link:hover,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-text:hover,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-link:focus,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-text:focus,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-link:focus-visible,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-text:focus-visible {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-link:not(.el-button--danger):not(.el-button--warning):not(.el-button--success):hover,
+html[data-smartdoc-theme="cyan-blue"] .el-button.is-text:not(.el-button--danger):not(.el-button--warning):not(.el-button--success):hover {
+  color: #0e74b8 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-input__wrapper.is-focus,
+html[data-smartdoc-theme="cyan-blue"] .el-select__wrapper.is-focused,
+html[data-smartdoc-theme="cyan-blue"] .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--sd-primary) inset !important;
+  outline: none !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-input__inner,
+html[data-smartdoc-theme="cyan-blue"] .el-input__inner:focus,
+html[data-smartdoc-theme="cyan-blue"] .el-input__inner:focus-visible,
+html[data-smartdoc-theme="cyan-blue"] .el-select__input:focus,
+html[data-smartdoc-theme="cyan-blue"] .el-select__input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+/* 对话工作台输入区与下拉选择器去边框化，避免出现违和双层聚焦框 */
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-textarea__inner,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-textarea__inner:hover,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-textarea__inner:focus,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-select__wrapper,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-select__wrapper:hover,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-select__wrapper.is-focused,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-select__wrapper.is-hovering,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-input__wrapper,
+html[data-smartdoc-theme="cyan-blue"] .chat-main .el-input__wrapper.is-focus {
+  box-shadow: none !important;
+  border-color: transparent !important;
+  outline: none !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-card,
+html[data-smartdoc-theme="cyan-blue"] .el-dialog,
+html[data-smartdoc-theme="cyan-blue"] .el-drawer,
+html[data-smartdoc-theme="cyan-blue"] .el-popover,
+html[data-smartdoc-theme="cyan-blue"] .el-dropdown-menu {
+  --el-bg-color: var(--sd-surface);
+  --el-border-color-light: var(--sd-border);
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-tabs__item.is-active {
+  color: var(--sd-primary) !important;
+  background: transparent !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-tabs__active-bar {
+  background: linear-gradient(90deg, #0e74b8 0%, #06b6d4 100%) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-dropdown-menu__item:not(.is-disabled):focus,
+html[data-smartdoc-theme="cyan-blue"] .el-dropdown-menu__item:not(.is-disabled):hover {
+  color: var(--sd-primary) !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-switch.is-checked .el-switch__core,
+html[data-smartdoc-theme="cyan-blue"] .el-radio__input.is-checked .el-radio__inner,
+html[data-smartdoc-theme="cyan-blue"] .el-checkbox__input.is-checked .el-checkbox__inner,
+html[data-smartdoc-theme="cyan-blue"] .el-checkbox__input.is-indeterminate .el-checkbox__inner {
+  border-color: var(--sd-primary) !important;
+  background: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .el-radio__input.is-checked + .el-radio__label,
+html[data-smartdoc-theme="cyan-blue"] .el-checkbox__input.is-checked + .el-checkbox__label,
+html[data-smartdoc-theme="cyan-blue"] .el-select-dropdown__item.is-selected {
+  color: var(--sd-primary) !important;
+}
+
+/* 工作台 */
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .feishu-main {
+  background: var(--sd-page) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .feishu-aside {
+  background: var(--sd-sidebar) !important;
+  border-right-color: var(--sd-border) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .logo-box {
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  box-shadow: 0 4px 12px rgba(14, 116, 184, 0.1) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .brand {
+  color: var(--sd-text) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item {
+  color: #385066 !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item > .el-icon {
+  color: #647f94 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.active,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.ai-chat-nav,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.toolbox-nav,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.aiops-nav,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.ai-chat-nav:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.toolbox-nav:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.aiops-nav:hover {
+  color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .user-profile:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.ai-chat-nav:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.toolbox-nav:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.aiops-nav:hover {
+  background: var(--sd-primary-subtle) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.active {
+  background: var(--sd-primary-lighter) !important;
+  box-shadow: inset 3px 0 0 #0e74b8;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item:hover > .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .nav-item.active > .el-icon {
+  color: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .username {
+  color: var(--sd-text) !important;
+  font-weight: 650 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .user-profile .el-avatar,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .ai-hero > .el-avatar,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .profile-avatar {
+  background: linear-gradient(135deg, #0e74b8 0%, #06b6d4 100%) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .ai-hero {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+  box-shadow: var(--sd-shadow) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .hero-search:focus-within {
+  border-color: var(--sd-cyan-border) !important;
+  box-shadow: 0 0 0 4px rgba(6, 182, 212, 0.14) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .send-action-btn {
+  background: var(--sd-primary) !important;
+  box-shadow: 0 6px 14px rgba(14, 116, 184, 0.24) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .send-action-btn:hover {
+  background: var(--sd-primary-hover) !important;
+  box-shadow: 0 0 0 4px rgba(6, 182, 212, 0.16), 0 7px 16px rgba(14, 116, 184, 0.24) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .prompt-pill:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .category-board.active,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .library-filter.active {
+  color: #0b5e96 !important;
+  border-color: var(--sd-border-hover) !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .category-board:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .library-filter:hover {
+  color: #0b5e96 !important;
+  border-color: var(--sd-border-hover) !important;
+  background: var(--sd-primary-subtle) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .doc-card,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .stat-card {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .doc-card:hover {
+  border-color: var(--sd-border-hover) !important;
+  box-shadow: var(--sd-shadow) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .stat-card > .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .doc-category-badge,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .category-board strong,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .category-board-create {
+  color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .category-dot {
+  background: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .bg-blue { background: #0e74b8 !important; }
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .bg-orange { background: #d4943a !important; }
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .bg-green { background: #1994a8 !important; }
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .bg-purple { background: #2c669e !important; }
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .favorite-mark,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .favorite-icon,
+html[data-smartdoc-theme="cyan-blue"] .feishu-layout .doc-favorite-badge { color: var(--sd-accent) !important; }
+
+/* SmartDoc AI 对话与编辑器 */
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-main {
+  background: var(--sd-page) !important;
+  color: var(--sd-text) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-header,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .editor-header,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .editor-sidebar {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .user-bubble,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .send-btn-circle.active,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .rag-mode-toggle.active {
+  border-color: var(--sd-primary) !important;
+  background: var(--sd-primary) !important;
+  box-shadow: 0 6px 16px rgba(14, 116, 184, 0.2) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .ai-structured-card,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .input-wrapper-inner,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-document-select .el-select__wrapper {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .input-wrapper-inner.is-focused,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .input-wrapper-inner.rag-active,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .ai-structured-card:hover {
+  border-color: var(--sd-cyan-border) !important;
+  box-shadow: 0 8px 24px rgba(14, 116, 184, 0.1) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .rag-mode-toggle,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-attach-btn,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-context-label {
+  color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .rag-mode-toggle,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-attach-btn {
+  border-color: var(--sd-border-strong) !important;
+  background: var(--sd-primary-subtle) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .rag-mode-toggle:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-attach-btn:hover {
+  border-color: var(--sd-border-hover) !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .brand-back,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .brand-back:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .history-item,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .history-item:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .history-item.active,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .stat-item .num {
+  color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .history-item:hover,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .history-item.active,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .new-chat-btn {
+  border-color: var(--sd-border-strong) !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .new-chat-btn {
+  --el-button-text-color: #0b5e96 !important;
+  --el-button-hover-text-color: #0b5e96 !important;
+  --el-button-hover-border-color: var(--sd-primary) !important;
+  --el-button-hover-bg-color: var(--sd-primary-soft) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .left-sidebar .el-avatar,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .header-right .el-avatar,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .source-card > span,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .ball-inner,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .chat-bubble.user {
+  background: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .source-card:hover {
+  border-color: var(--sd-border-hover) !important;
+  background: var(--sd-primary-subtle) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .message-file-card > .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .file-card > .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .source-card .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .keyword-tag {
+  color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .keyword-tag {
+  --el-tag-bg-color: var(--sd-primary-lighter) !important;
+  --el-tag-border-color: var(--sd-border-strong) !important;
+  --el-tag-text-color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .summary-box {
+  border-color: var(--sd-border) !important;
+  border-left-color: var(--sd-primary) !important;
+  box-shadow: 0 4px 12px rgba(14, 116, 184, 0.08) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .ball-inner::after {
+  border-top-color: var(--sd-cyan) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .editor-page {
+  --editor-lavender: var(--sd-primary);
+  --editor-lavender-deep: var(--sd-primary-active);
+}
+
+html[data-smartdoc-theme="cyan-blue"] .feishu-chat-layout .save-status {
+  color: #0b5e96 !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+/* 全局 AI 助理（Drawer 会挂载到 body） */
+html[data-smartdoc-theme="cyan-blue"] .global-ai-fab,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .ai-icon-wrapper {
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  box-shadow: 0 6px 16px rgba(14, 116, 184, 0.14) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .ai-avatar,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .user-bubble,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .send-btn.active {
+  background: var(--sd-primary) !important;
+  box-shadow: 0 4px 14px rgba(14, 116, 184, 0.22) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-fab:hover {
+  background: var(--sd-primary-subtle) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .send-btn.active:hover {
+  background: var(--sd-primary-hover) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .chat-layout,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .input-wrapper {
+  background: var(--sd-primary-subtle) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .drawer-header,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .input-area,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .ai-bubble,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .agent-file-card {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .input-wrapper.is-focused,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .agent-file-card:hover {
+  border-color: var(--sd-cyan-border) !important;
+  background: #ffffff !important;
+  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.14) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .header-actions .el-button:first-of-type,
+html[data-smartdoc-theme="cyan-blue"] .global-ai-drawer .agent-file-card > .el-icon {
+  color: var(--sd-primary) !important;
+}
+
+/* 文档处理工具箱、个人资料、Agent 工作台、AI Ops */
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page,
+html[data-smartdoc-theme="cyan-blue"] .quiz-page,
+html[data-smartdoc-theme="cyan-blue"] .profile-page,
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench,
+html[data-smartdoc-theme="cyan-blue"] .aiops-container {
+  background: var(--sd-page) !important;
+  color: var(--sd-text) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .title-mark,
+html[data-smartdoc-theme="cyan-blue"] .quiz-page .title-mark {
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  box-shadow: 0 6px 16px rgba(14, 116, 184, 0.1) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .profile-page .profile-avatar {
+  background: linear-gradient(135deg, #0e74b8 0%, #06b6d4 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 20px rgba(14, 116, 184, 0.22) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .toolbox-hero {
+  background: linear-gradient(120deg, #e7f4fb 0%, #f4fafd 55%, #e2f3f9 100%) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .eyebrow,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .pane-kicker,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .hero-stats strong,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .scope-card .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .capability-note .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .back-link,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .back-link:hover,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .advanced-card .card-title > .el-icon,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .quiz-progress strong,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .language-arrow {
+  color: #0b5e96 !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .document-pane,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .tools-pane,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .operation-pane,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .advanced-workspace,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .advanced-card,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .task-center,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .task-item {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+  box-shadow: var(--sd-shadow) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .tool-card:hover,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .tool-card.active {
+  border-color: var(--sd-border-hover) !important;
+  background: var(--sd-primary-subtle) !important;
+  box-shadow: 0 6px 16px rgba(14, 116, 184, 0.08) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .tool-card.active::after,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .run-button,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .preset-group .el-radio-button__original-radio:checked + .el-radio-button__inner {
+  border-color: var(--sd-primary) !important;
+  background: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .tool-icon {
+  color: #0b5e96 !important;
+  background: var(--sd-primary-lighter) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .group-label span {
+  background: linear-gradient(180deg, #0e74b8 0%, #06b6d4 100%) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .run-button:hover {
+  border-color: var(--sd-primary-hover) !important;
+  background: var(--sd-primary-hover) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .setting-block,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .doc-preview,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .knowledge-status,
+html[data-smartdoc-theme="cyan-blue"] .toolbox-page .capability-note {
+  border-color: var(--sd-border) !important;
+  background: var(--sd-surface-muted) !important;
+}
+
+/* 登录、注册、重置密码和个人资料 */
+html[data-smartdoc-theme="cyan-blue"] .auth-bg,
+html[data-smartdoc-theme="cyan-blue"] .reset-page {
+  background: radial-gradient(circle at 82% 5%, #e6f4fb 0, transparent 36%), var(--sd-page) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .auth-bg .auth-card,
+html[data-smartdoc-theme="cyan-blue"] .reset-page .reset-card,
+html[data-smartdoc-theme="cyan-blue"] .profile-page .profile-card {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+  box-shadow: var(--sd-shadow) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .auth-bg .logo,
+html[data-smartdoc-theme="cyan-blue"] .auth-bg .text-button,
+html[data-smartdoc-theme="cyan-blue"] .auth-bg .footer-text a,
+html[data-smartdoc-theme="cyan-blue"] .reset-page a,
+html[data-smartdoc-theme="cyan-blue"] .profile-page .back-button,
+html[data-smartdoc-theme="cyan-blue"] .profile-page .eyebrow,
+html[data-smartdoc-theme="cyan-blue"] .profile-page .avatar-button {
+  color: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .profile-page {
+  background: var(--sd-page) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .profile-page .profile-header {
+  border-bottom-color: var(--sd-border) !important;
+  background: linear-gradient(118deg, var(--sd-primary-lighter), #ffffff 68%) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .profile-page .profile-form .el-input__wrapper.is-focus,
+html[data-smartdoc-theme="cyan-blue"] .profile-page .profile-form .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--sd-primary) inset !important;
+}
+
+/* Agent 工作台、AI Ops */
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench .workbench-header {
+  background: linear-gradient(120deg, #0b5e96 0%, #0e74b8 60%, #0891b2 100%) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench .el-tag--primary,
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench .el-link--primary,
+html[data-smartdoc-theme="cyan-blue"] .aiops-container .el-link--primary,
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench .stat-box .num {
+  color: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench .stat-box,
+html[data-smartdoc-theme="cyan-blue"] .aiops-container .metric-card,
+html[data-smartdoc-theme="cyan-blue"] .aiops-container .section-card {
+  border-color: var(--sd-border) !important;
+  background: #ffffff !important;
+}
+
+html[data-smartdoc-theme="cyan-blue"] .agent-workbench .tool-item:hover {
+  border-color: var(--sd-border-hover) !important;
+  box-shadow: 0 4px 12px rgba(14, 116, 184, 0.1) !important;
+}
+
+/* 保留的警告/收藏暖金色调，不参与大面积装饰 */
+html[data-smartdoc-theme="cyan-blue"] .el-tag--warning,
+html[data-smartdoc-theme="cyan-blue"] [class*="favorite"].active {
+  --el-tag-text-color: #9a5b06;
+  --el-tag-bg-color: #fef6e7;
+  --el-tag-border-color: #f5dfb0;
+}
+
+/* 预览页同步 */
+html[data-smartdoc-theme="cyan-blue"] .preview-shell {
+  --morandi-primary: var(--sd-primary);
+  --morandi-primary-soft: var(--sd-primary-soft);
+  --morandi-bg: var(--sd-page);
+  background: var(--sd-page) !important;
+}

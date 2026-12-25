@@ -63,26 +63,85 @@ html[data-smartdoc-theme="sage"] #app {
 }
 
 /* Element Plus：统一交互色 */
-html[data-smartdoc-theme="sage"] .el-button--primary {
+html[data-smartdoc-theme="sage"] .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  --el-button-text-color: #ffffff;
   --el-button-bg-color: var(--sd-primary);
   --el-button-border-color: var(--sd-primary);
+  --el-button-hover-text-color: #ffffff;
   --el-button-hover-bg-color: var(--sd-primary-hover);
   --el-button-hover-border-color: var(--sd-primary-hover);
+  --el-button-active-text-color: #ffffff;
   --el-button-active-bg-color: var(--sd-primary-active);
   --el-button-active-border-color: var(--sd-primary-active);
 }
 
-html[data-smartdoc-theme="sage"] .el-button.is-plain:hover,
-html[data-smartdoc-theme="sage"] .el-button.is-text:hover {
+html[data-smartdoc-theme="sage"] .el-button--primary.is-plain {
+  --el-button-text-color: #3f5545;
+  --el-button-bg-color: #eef3ee;
+  --el-button-border-color: #b7c8bc;
+  --el-button-hover-text-color: #ffffff;
+  --el-button-hover-bg-color: var(--sd-primary);
+  --el-button-hover-border-color: var(--sd-primary);
+  --el-button-active-text-color: #ffffff;
+  --el-button-active-bg-color: var(--sd-primary-active);
+  --el-button-active-border-color: var(--sd-primary-active);
+}
+
+html[data-smartdoc-theme="sage"] .el-button.is-plain:not(.is-text):not(.is-link):hover {
   color: var(--sd-primary-hover);
   border-color: var(--sd-border-strong);
   background: var(--sd-primary-lighter);
+}
+
+/* 所有文字按钮与链接按钮（is-link / is-text）：永不出现方框，悬停仅高亮文字 */
+html[data-smartdoc-theme="sage"] .el-button.is-link,
+html[data-smartdoc-theme="sage"] .el-button.is-text,
+html[data-smartdoc-theme="sage"] .el-button.is-link:hover,
+html[data-smartdoc-theme="sage"] .el-button.is-text:hover,
+html[data-smartdoc-theme="sage"] .el-button.is-link:focus,
+html[data-smartdoc-theme="sage"] .el-button.is-text:focus,
+html[data-smartdoc-theme="sage"] .el-button.is-link:focus-visible,
+html[data-smartdoc-theme="sage"] .el-button.is-text:focus-visible {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-smartdoc-theme="sage"] .el-button.is-link:not(.el-button--danger):not(.el-button--warning):not(.el-button--success):hover,
+html[data-smartdoc-theme="sage"] .el-button.is-text:not(.el-button--danger):not(.el-button--warning):not(.el-button--success):hover {
+  color: #2f9e59 !important;
 }
 
 html[data-smartdoc-theme="sage"] .el-input__wrapper.is-focus,
 html[data-smartdoc-theme="sage"] .el-select__wrapper.is-focused,
 html[data-smartdoc-theme="sage"] .el-textarea__inner:focus {
   box-shadow: 0 0 0 1px var(--sd-primary) inset !important;
+  outline: none !important;
+}
+
+html[data-smartdoc-theme="sage"] .el-input__inner,
+html[data-smartdoc-theme="sage"] .el-input__inner:focus,
+html[data-smartdoc-theme="sage"] .el-input__inner:focus-visible,
+html[data-smartdoc-theme="sage"] .el-select__input:focus,
+html[data-smartdoc-theme="sage"] .el-select__input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+/* 对话工作台输入区与下拉选择器去边框化，避免出现违和双层绿框 */
+html[data-smartdoc-theme="sage"] .chat-main .el-textarea__inner,
+html[data-smartdoc-theme="sage"] .chat-main .el-textarea__inner:hover,
+html[data-smartdoc-theme="sage"] .chat-main .el-textarea__inner:focus,
+html[data-smartdoc-theme="sage"] .chat-main .el-select__wrapper,
+html[data-smartdoc-theme="sage"] .chat-main .el-select__wrapper:hover,
+html[data-smartdoc-theme="sage"] .chat-main .el-select__wrapper.is-focused,
+html[data-smartdoc-theme="sage"] .chat-main .el-select__wrapper.is-hovering,
+html[data-smartdoc-theme="sage"] .chat-main .el-input__wrapper,
+html[data-smartdoc-theme="sage"] .chat-main .el-input__wrapper.is-focus {
+  box-shadow: none !important;
+  border-color: transparent !important;
+  outline: none !important;
 }
 
 html[data-smartdoc-theme="sage"] .el-card,
@@ -94,7 +153,11 @@ html[data-smartdoc-theme="sage"] .el-dropdown-menu {
   --el-border-color-light: var(--sd-border);
 }
 
-html[data-smartdoc-theme="sage"] .el-tabs__item.is-active,
+html[data-smartdoc-theme="sage"] .el-tabs__item.is-active {
+  color: var(--sd-primary-active) !important;
+  background: transparent !important;
+}
+
 html[data-smartdoc-theme="sage"] .el-dropdown-menu__item:not(.is-disabled):focus,
 html[data-smartdoc-theme="sage"] .el-dropdown-menu__item:not(.is-disabled):hover {
   color: var(--sd-primary) !important;
@@ -125,8 +188,9 @@ html[data-smartdoc-theme="sage"] .feishu-layout .feishu-aside {
 }
 
 html[data-smartdoc-theme="sage"] .feishu-layout .logo-box {
-  background: var(--sd-primary) !important;
-  box-shadow: 0 8px 18px rgba(93, 117, 101, 0.22) !important;
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  box-shadow: 0 4px 12px rgba(76, 94, 82, 0.12) !important;
 }
 
 html[data-smartdoc-theme="sage"] .feishu-layout .brand,
@@ -253,7 +317,12 @@ html[data-smartdoc-theme="sage"] .feishu-chat-layout .chat-attach-btn:hover {
 
 /* 全局 AI 助理（Drawer 会挂载到 body） */
 html[data-smartdoc-theme="sage"] .global-ai-fab,
-html[data-smartdoc-theme="sage"] .global-ai-drawer .ai-icon-wrapper,
+html[data-smartdoc-theme="sage"] .global-ai-drawer .ai-icon-wrapper {
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  box-shadow: 0 6px 16px rgba(76, 94, 82, 0.16) !important;
+}
+
 html[data-smartdoc-theme="sage"] .global-ai-drawer .ai-avatar,
 html[data-smartdoc-theme="sage"] .global-ai-drawer .user-bubble,
 html[data-smartdoc-theme="sage"] .global-ai-drawer .send-btn.active {
@@ -261,7 +330,10 @@ html[data-smartdoc-theme="sage"] .global-ai-drawer .send-btn.active {
   box-shadow: 0 4px 14px rgba(95, 113, 101, 0.24) !important;
 }
 
-html[data-smartdoc-theme="sage"] .global-ai-fab:hover,
+html[data-smartdoc-theme="sage"] .global-ai-fab:hover {
+  background: var(--sd-primary-subtle) !important;
+}
+
 html[data-smartdoc-theme="sage"] .global-ai-drawer .send-btn.active:hover {
   background: var(--sd-primary-hover) !important;
 }
@@ -297,7 +369,12 @@ html[data-smartdoc-theme="sage"] .aiops-container {
 }
 
 html[data-smartdoc-theme="sage"] .toolbox-page .title-mark,
-html[data-smartdoc-theme="sage"] .quiz-page .title-mark,
+html[data-smartdoc-theme="sage"] .quiz-page .title-mark {
+  background: #ffffff !important;
+  border: 1px solid var(--sd-border) !important;
+  box-shadow: 0 6px 16px rgba(76, 94, 82, 0.12) !important;
+}
+
 html[data-smartdoc-theme="sage"] .profile-page .profile-avatar {
   background: var(--sd-primary) !important;
   color: #fff !important;
@@ -540,24 +617,46 @@ html[data-smartdoc-theme="sage"] .feishu-layout .library-filter:hover {
 }
 
 /* Element Plus 的普通按钮、输入框和选择态统一使用主色；危险/警告状态保留语义色。 */
-html[data-smartdoc-theme="sage"] .el-button:not(.el-button--danger):not(.el-button--warning):not(.el-button--success):not(.el-button--primary):hover,
-html[data-smartdoc-theme="sage"] .el-button:not(.el-button--danger):not(.el-button--warning):not(.el-button--success):not(.el-button--primary):focus-visible {
+html[data-smartdoc-theme="sage"] .el-button:not(.is-link):not(.is-text):not(.el-button--danger):not(.el-button--warning):not(.el-button--success):not(.el-button--primary):hover,
+html[data-smartdoc-theme="sage"] .el-button:not(.is-link):not(.is-text):not(.el-button--danger):not(.el-button--warning):not(.el-button--success):not(.el-button--primary):focus-visible {
   color: var(--sd-primary-active) !important;
   border-color: var(--sd-primary) !important;
   background: var(--sd-primary-lighter) !important;
 }
 
-html[data-smartdoc-theme="sage"] .el-button--primary {
+html[data-smartdoc-theme="sage"] .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  --el-button-text-color: #ffffff !important;
   --el-button-bg-color: var(--sd-primary) !important;
   --el-button-border-color: var(--sd-primary) !important;
+  --el-button-hover-text-color: #ffffff !important;
   --el-button-hover-bg-color: var(--sd-primary-hover) !important;
   --el-button-hover-border-color: var(--sd-primary-hover) !important;
+  --el-button-active-text-color: #ffffff !important;
   --el-button-active-bg-color: var(--sd-primary-active) !important;
   --el-button-active-border-color: var(--sd-primary-active) !important;
 }
 
-html[data-smartdoc-theme="sage"] .el-button--primary:hover,
-html[data-smartdoc-theme="sage"] .el-button--primary:focus-visible {
+html[data-smartdoc-theme="sage"] .el-button--primary.is-plain {
+  color: #3f5545 !important;
+  background: #eef3ee !important;
+  border-color: #b7c8bc !important;
+  --el-button-text-color: #3f5545 !important;
+  --el-button-bg-color: #eef3ee !important;
+  --el-button-border-color: #b7c8bc !important;
+  --el-button-hover-text-color: #ffffff !important;
+  --el-button-hover-bg-color: var(--sd-primary) !important;
+  --el-button-hover-border-color: var(--sd-primary) !important;
+}
+
+html[data-smartdoc-theme="sage"] .el-button--primary.is-text,
+html[data-smartdoc-theme="sage"] .el-button--primary.is-link {
+  color: var(--sd-primary-active) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+html[data-smartdoc-theme="sage"] .el-button--primary:not(.is-text):not(.is-link):hover,
+html[data-smartdoc-theme="sage"] .el-button--primary:not(.is-text):not(.is-link):focus-visible {
   color: #fff !important;
   border-color: var(--sd-primary-hover) !important;
   background: var(--sd-primary-hover) !important;

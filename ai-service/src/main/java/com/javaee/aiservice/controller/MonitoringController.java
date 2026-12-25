@@ -1,7 +1,10 @@
 package com.javaee.aiservice.controller;
 
 import com.javaee.aiservice.security.RequestUserContext;
+import com.javaee.aiservice.service.EvalCenterService;
+import com.javaee.aiservice.service.RoiDashboardService;
 import com.javaee.common.model.Result;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,6 +18,12 @@ import java.util.Map;
 public class MonitoringController {
     private final JdbcTemplate jdbc;
     private final RequestUserContext users;
+
+    @Autowired
+    private RoiDashboardService roiService;
+
+    @Autowired
+    private EvalCenterService evalService;
 
     public MonitoringController(JdbcTemplate jdbc, RequestUserContext users) {
         this.jdbc = jdbc;
@@ -79,14 +88,21 @@ public class MonitoringController {
         requireAdmin();
         int safeLimit = Math.max(1, Math.min(limit, 200));
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT trace_id AS traceId, user_id AS userId, conversation_id AS conversationId,
-                       knowledge_base_id AS knowledgeBaseId, status, duration_ms AS durationMs,
-                       prompt_tokens AS promptTokens, completion_tokens AS completionTokens,
-                       cost_cny AS costCny, route_provider AS routeProvider,
-                       sensitivity_level AS sensitivityLevel, model_name AS modelName,
-                       error_stage AS errorStage, error_message AS errorMessage,
-                       LEFT(question, 180) AS question, created_at AS createdAt
-                FROM ai_rag_trace ORDER BY id DESC LIMIT ?
+                SELECT t.trace_id AS traceId, t.user_id AS userId,
+                       COALESCE(NULLIF(u.nickname,''), u.username, '系统') AS userName,
+                       t.conversation_id AS conversationId,
+                       t.knowledge_base_id AS knowledgeBaseId,
+                       COALESCE(k.name, t.knowledge_base_id, '默认知识库') AS kbName,
+                       t.status, t.duration_ms AS durationMs,
+                       t.prompt_tokens AS promptTokens, t.completion_tokens AS completionTokens,
+                       t.cost_cny AS costCny, t.route_provider AS routeProvider,
+                       t.sensitivity_level AS sensitivityLevel, t.model_name AS modelName,
+                       t.error_stage AS errorStage, t.error_message AS errorMessage,
+                       LEFT(t.question, 180) AS question, t.created_at AS createdAt
+                FROM ai_rag_trace t
+                LEFT JOIN `user` u ON u.id = t.user_id
+                LEFT JOIN knowledge_base k ON k.id = t.knowledge_base_id
+                ORDER BY t.id DESC LIMIT ?
                 """, safeLimit);
         return Result.success(rows.stream().map(this::camelMap).toList());
     }
@@ -94,10 +110,72 @@ public class MonitoringController {
     @GetMapping("/traces/{traceId}")
     public Result<Map<String, Object>> detail(@PathVariable String traceId) {
         requireAdmin();
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT * FROM ai_rag_trace WHERE trace_id=?", traceId);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT t.*,
+                       COALESCE(NULLIF(u.nickname,''), u.username, '系统') AS user_name,
+                       COALESCE(k.name, t.knowledge_base_id, '默认知识库') AS kb_name
+                FROM ai_rag_trace t
+                LEFT JOIN `user` u ON u.id = t.user_id
+                LEFT JOIN knowledge_base k ON k.id = t.knowledge_base_id
+                WHERE t.trace_id=?
+                """, traceId);
         if (rows.isEmpty()) throw new com.javaee.common.exception.BusinessException("Trace 不存在");
         return Result.success(camelMap(rows.get(0)));
+    }
+
+    @GetMapping("/roi")
+    public Result<Map<String, Object>> roi(@RequestParam(defaultValue = "30") int days) {
+        requireAdmin();
+        return Result.success(roiService.getRoiSummary(days));
+    }
+
+    @PutMapping("/dept-budgets/{deptId}")
+    public Result<Map<String, Object>> saveDeptBudget(@PathVariable String deptId,
+                                                      @RequestBody Map<String, Object> body) {
+        requireAdmin();
+        return Result.success(roiService.saveDeptBudget(deptId, body, currentAdminId()));
+    }
+
+    @GetMapping("/eval/suites")
+    public Result<List<Map<String, Object>>> evalSuites() {
+        requireAdmin();
+        return Result.success(evalService.listSuites());
+    }
+
+    @PostMapping("/eval/suites")
+    public Result<Map<String, Object>> saveEvalSuite(@RequestBody Map<String, Object> body) {
+        requireAdmin();
+        return Result.success(evalService.saveSuite(body, currentAdminId()));
+    }
+
+    @DeleteMapping("/eval/suites/{id}")
+    public Result<Void> deleteEvalSuite(@PathVariable String id) {
+        requireAdmin();
+        evalService.deleteSuite(id);
+        return Result.success();
+    }
+
+    @PostMapping("/eval/suites/{id}/run")
+    public Result<Map<String, Object>> runEvalSuite(@PathVariable String id,
+                                                    @RequestBody(required = false) Map<String, Object> body) {
+        requireAdmin();
+        String mode = body == null || body.get("mode") == null ? "hybrid" : String.valueOf(body.get("mode"));
+        int topK = 5;
+        if (body != null && body.get("topK") instanceof Number n) topK = n.intValue();
+        return Result.success(evalService.runSuite(id, mode, topK, currentAdminId()));
+    }
+
+    @GetMapping("/eval/runs")
+    public Result<List<Map<String, Object>>> evalRuns(@RequestParam(required = false) String suiteId,
+                                                      @RequestParam(defaultValue = "20") int limit) {
+        requireAdmin();
+        return Result.success(evalService.listRuns(suiteId, limit));
+    }
+
+    private Long currentAdminId() {
+        return users.getCurrentUserId().map(s -> {
+            try { return Long.parseLong(s); } catch (Exception e) { return null; }
+        }).orElse(null);
     }
 
     private void requireAdmin() {

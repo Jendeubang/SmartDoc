@@ -31,6 +31,12 @@ export const docApi = {
         return request.post('/documents', data) // data 对应后端的 DocumentCreateDTO
     },
 
+    // Item 6: 网页 URL 一键抓取入库 & 在线新建纯文本文档
+    importUrl: (data) => request.post('/documents/import-url', data, { timeout: 30000 }),
+    importText: (data) => request.post('/documents/import-text', data),
+    // Item 7: 上传前 SHA-256 去重预检
+    checkDuplicate: (data) => request.post('/documents/check-duplicate', data),
+
     // 更新文档内容 (保存编辑)
     reparseDoc: (id) => request.post(`/documents/${id}/reparse`),
 
@@ -96,5 +102,6 @@ export const docApi = {
     listToolboxJobs: (config = {}) => request.get('/documents/toolbox/jobs', config),
     retryToolboxJob: (jobId) => request.post(`/documents/toolbox/jobs/${jobId}/retry`),
     getToolboxJob: (jobId) => request.get(`/documents/toolbox/jobs/${jobId}`),
-    downloadToolboxJob: (jobId) => request.get(`/documents/toolbox/jobs/${jobId}/download`, { responseType: 'blob' })
+    downloadToolboxJob: (jobId) => request.get(`/documents/toolbox/jobs/${jobId}/download`, { responseType: 'blob' }),
+    exportToolboxContent: (data) => request.post('/documents/toolbox/export', data, { responseType: 'blob', timeout: 120000 })
 }

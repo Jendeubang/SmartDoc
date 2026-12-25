@@ -37,6 +37,10 @@ public class UserVO {
 
     private String avatarFileId;
 
+    private String wecomUserId;
+
+    private String deptId;
+
     private String role;
 
     /**
@@ -48,4 +52,19 @@ public class UserVO {
      * 创建时间
      */
     private LocalDateTime createTime;
+
+    /**
+     * 邀请注册加入的空间 ID（可选）
+     */
+    private String joinedSpaceId;
+
+    /**
+     * 邀请注册加入的空间名称（可选）
+     */
+    private String joinedSpaceName;
+
+    /**
+     * 是否待管理员审批（空间开启 require_approval 时为 true，账号 status=0）
+     */
+    private Boolean pendingApproval;
 }

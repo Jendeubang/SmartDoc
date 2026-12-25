@@ -23,7 +23,9 @@ import com.javaee.documentservice.service.AuditService;
 import com.javaee.documentservice.service.DocumentAccessService;
 import com.javaee.documentservice.service.DocumentGovernanceService;
 import com.javaee.documentservice.service.DocumentService;
+import com.javaee.documentservice.service.KbFolderService;
 import com.javaee.documentservice.service.KnowledgeBaseService;
+import com.javaee.documentservice.service.WebUrlIngestService;
 import com.javaee.documentservice.vo.DocumentVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -63,18 +65,29 @@ public class DocumentController {
     private KnowledgeBaseService knowledgeBaseService;
 
     @Autowired
+    private KbFolderService kbFolderService;
+
+    @Autowired
     private DocumentGovernanceService governanceService;
 
     @Autowired
     private AuditService auditService;
 
+    @Autowired
+    private WebUrlIngestService webUrlIngestService;
+
+    @Autowired
+    private com.javaee.documentservice.service.FolderApprovalService folderApprovalService;
+
     @GetMapping("/access/ids")
-    @Operation(summary = "获取可访问文档ID", description = "供权限感知RAG等内部能力获取当前用户实时可访问的文档范围")
+    @Operation(summary = "获取可访问文档ID", description = "供权限感知RAG等内部能力获取当前用户实时可访问的文档范围（同时校验知识库与文件夹权限）")
     public Result<List<String>> accessibleDocumentIds() {
         Long userId = requestUserContext.getRequiredUserId();
-        List<Document> accessible = requestUserContext.isAdmin()
+        boolean admin = requestUserContext.isAdmin();
+        List<Document> raw = admin
                 ? documentMapper.selectByStatus("active")
                 : documentMapper.selectAccessibleByUserId(userId);
+        List<Document> accessible = kbFolderService.filterAccessibleDocuments(raw, userId, admin);
         List<String> ids = accessible.stream().map(Document::getId).toList();
         return Result.success(governanceService.filterRetrievableIds(ids));
     }
@@ -113,9 +126,99 @@ public class DocumentController {
         knowledgeBaseService.getAccessible(dto.getKnowledgeBaseId(), userId, requestUserContext.isAdmin());
         DocumentVO document = documentService.create(dto, userId);
         governanceService.initializeDocument(document.getId());
+        boolean queued = folderApprovalService.maybeQueueUploadApproval(
+                documentMapper.selectById(document.getId()), userId, requestUserContext.isAdmin());
+        if (queued) {
+            document.setLifecycleStatus("in_review");
+            document.setRetrievable(false);
+        }
         auditService.log("DOCUMENT_CREATE", "document", document.getId(),
                 Map.of("title", String.valueOf(document.getTitle()), "knowledgeBaseId", dto.getKnowledgeBaseId()));
         return Result.success(document);
+    }
+
+    @PostMapping("/import-url")
+    @Operation(summary = "网页 URL 一键抓取入库", description = "校验公网地址并提取网页纯文本正文，自动归档至知识库")
+    public Result<DocumentVO> importFromUrl(@RequestBody Map<String, Object> body) {
+        Long userId = requestUserContext.getRequiredUserId();
+        String url = body == null || body.get("url") == null ? "" : String.valueOf(body.get("url")).trim();
+        String kbId = body == null || body.get("knowledgeBaseId") == null || String.valueOf(body.get("knowledgeBaseId")).isBlank()
+                ? "default" : String.valueOf(body.get("knowledgeBaseId")).trim();
+        String customTitle = body == null || body.get("title") == null ? "" : String.valueOf(body.get("title")).trim();
+        String category = body == null || body.get("category") == null ? "网页采集" : String.valueOf(body.get("category")).trim();
+        knowledgeBaseService.getAccessible(kbId, userId, requestUserContext.isAdmin());
+
+        WebUrlIngestService.ExtractedPage page = webUrlIngestService.fetchAndExtract(url);
+        DocumentCreateDTO dto = new DocumentCreateDTO();
+        dto.setTitle(customTitle.isBlank() ? page.title() : customTitle);
+        dto.setContent(page.content());
+        dto.setKnowledgeBaseId(kbId);
+        if (body != null && body.get("folderId") != null && !String.valueOf(body.get("folderId")).isBlank()) {
+            dto.setFolderId(String.valueOf(body.get("folderId")).trim());
+        }
+        dto.setCategory(category.isBlank() ? "网页采集" : category);
+        dto.setSourceUrl(page.url());
+        dto.setOverwrite(Boolean.TRUE.equals(body != null ? body.get("overwrite") : null));
+
+        DocumentVO document = documentService.create(dto, userId);
+        governanceService.initializeDocument(document.getId());
+        boolean queued = folderApprovalService.maybeQueueUploadApproval(
+                documentMapper.selectById(document.getId()), userId, requestUserContext.isAdmin());
+        if (queued) {
+            document.setLifecycleStatus("in_review");
+            document.setRetrievable(false);
+        }
+        auditService.log("DOCUMENT_IMPORT_URL", "document", document.getId(),
+                Map.of("title", String.valueOf(document.getTitle()), "url", page.url(), "knowledgeBaseId", kbId));
+        return Result.success(document);
+    }
+
+    @PostMapping("/import-text")
+    @Operation(summary = "在线新建纯文本/Markdown文档", description = "无需上传文件，直接在知识库中录入并持久化纯文本或Markdown文档")
+    public Result<DocumentVO> importPlainText(@RequestBody Map<String, Object> body) {
+        Long userId = requestUserContext.getRequiredUserId();
+        String title = body == null || body.get("title") == null ? "" : String.valueOf(body.get("title")).trim();
+        String content = body == null || body.get("content") == null ? "" : String.valueOf(body.get("content")).trim();
+        String kbId = body == null || body.get("knowledgeBaseId") == null || String.valueOf(body.get("knowledgeBaseId")).isBlank()
+                ? "default" : String.valueOf(body.get("knowledgeBaseId")).trim();
+        String category = body == null || body.get("category") == null ? "在线录入" : String.valueOf(body.get("category")).trim();
+        if (title.isBlank()) throw new BusinessException("文档标题不能为空");
+        if (content.isBlank()) throw new BusinessException("文档正文不能为空");
+        knowledgeBaseService.getAccessible(kbId, userId, requestUserContext.isAdmin());
+
+        DocumentCreateDTO dto = new DocumentCreateDTO();
+        dto.setTitle(title);
+        dto.setContent(content);
+        dto.setKnowledgeBaseId(kbId);
+        if (body != null && body.get("folderId") != null && !String.valueOf(body.get("folderId")).isBlank()) {
+            dto.setFolderId(String.valueOf(body.get("folderId")).trim());
+        }
+        dto.setCategory(category.isBlank() ? "在线录入" : category);
+        dto.setOverwrite(Boolean.TRUE.equals(body != null ? body.get("overwrite") : null));
+
+        DocumentVO document = documentService.create(dto, userId);
+        governanceService.initializeDocument(document.getId());
+        boolean queued = folderApprovalService.maybeQueueUploadApproval(
+                documentMapper.selectById(document.getId()), userId, requestUserContext.isAdmin());
+        if (queued) {
+            document.setLifecycleStatus("in_review");
+            document.setRetrievable(false);
+        }
+        auditService.log("DOCUMENT_IMPORT_TEXT", "document", document.getId(),
+                Map.of("title", title, "knowledgeBaseId", kbId, "chars", content.length()));
+        return Result.success(document);
+    }
+
+    @PostMapping("/check-duplicate")
+    @Operation(summary = "校验文档 SHA-256 去重", description = "上传前根据 SHA-256 指纹或标题检查知识库中是否已存在重复文档")
+    public Result<Map<String, Object>> checkDuplicate(@RequestBody Map<String, Object> body) {
+        Long userId = requestUserContext.getRequiredUserId();
+        String kbId = body == null || body.get("knowledgeBaseId") == null || String.valueOf(body.get("knowledgeBaseId")).isBlank()
+                ? "default" : String.valueOf(body.get("knowledgeBaseId")).trim();
+        String contentHash = body == null || body.get("contentHash") == null ? null : String.valueOf(body.get("contentHash")).trim();
+        String title = body == null || body.get("title") == null ? null : String.valueOf(body.get("title")).trim();
+        knowledgeBaseService.getAccessible(kbId, userId, requestUserContext.isAdmin());
+        return Result.success(documentService.checkDuplicate(kbId, contentHash, title, userId));
     }
 
     /**
@@ -146,12 +249,21 @@ public class DocumentController {
      * @return 无
      */
     @DeleteMapping("/{id}")
-    @Operation(summary = "删除文档", description = "软删除文档，将文档状态标记为已删除")
-    public Result<Void> delete(@Parameter(description = "文档ID") @PathVariable String id) {
+    @Operation(summary = "删除文档", description = "软删除文档，将文档状态标记为已删除；若所在文件夹开启审批则转入删除审批队列")
+    public Result<Map<String, Object>> delete(@Parameter(description = "文档ID") @PathVariable String id) {
         Long userId = requestUserContext.getRequiredUserId();
+        com.javaee.documentservice.entity.Document existing = documentMapper.selectById(id);
+        if (existing != null) {
+            documentAccessService.assertCanDelete(existing, userId);
+            if (folderApprovalService.maybeQueueDeleteApproval(existing, userId, requestUserContext.isAdmin())) {
+                auditService.log("DOCUMENT_DELETE_APPROVAL_REQUESTED", "document", id,
+                        Map.of("title", String.valueOf(existing.getTitle()), "folderId", String.valueOf(existing.getFolderId())));
+                return Result.success(Map.of("pendingApproval", true, "message", "已提交删除审批，待知识库负责人或管理员批准"));
+            }
+        }
         documentService.delete(id, userId);
         auditService.log("DOCUMENT_DELETE", "document", id, null);
-        return Result.success();
+        return Result.success(Map.of("pendingApproval", false, "message", "文档已删除"));
     }
 
     /**
@@ -414,6 +526,8 @@ public class DocumentController {
             @Parameter(description = "版本号") @PathVariable Integer versionNumber) {
         Long userId = requestUserContext.getRequiredUserId();
         DocumentVO document = documentService.restoreVersion(id, versionNumber, userId);
+        auditService.log("DOCUMENT_ROLLBACK", "document", id,
+                Map.of("targetVersion", versionNumber, "newVersion", document.getVersion() == null ? 0 : document.getVersion()));
         return Result.success(document);
     }
 }

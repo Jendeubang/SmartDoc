@@ -118,8 +118,19 @@ public class DocumentReviewController {
             else if (j < b.length && (i == a.length || dp[i][j + 1] >= dp[i + 1][j])) { changes.add(line("added", b[j], null, j + 1)); added++; j++; }
             else { changes.add(line("removed", a[i], i + 1, null)); removed++; i++; }
         }
-        Map<String, Object> result = new LinkedHashMap<>(); result.put("fromVersion", left.getVersionNumber());
-        result.put("toVersion", right.getVersionNumber()); result.put("addedLines", added); result.put("removedLines", removed); result.put("changes", changes); return result;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("fromVersion", left.getVersionNumber());
+        result.put("toVersion", right.getVersionNumber());
+        result.put("fromTitle", left.getTitle());
+        result.put("toTitle", right.getTitle());
+        result.put("fromChangeLog", left.getChangeLog());
+        result.put("toChangeLog", right.getChangeLog());
+        result.put("fromTime", left.getCreateTime());
+        result.put("toTime", right.getCreateTime());
+        result.put("addedLines", added);
+        result.put("removedLines", removed);
+        result.put("changes", changes);
+        return result;
     }
 
     private Map<String, Object> line(String type, String content, Integer oldLine, Integer newLine) {

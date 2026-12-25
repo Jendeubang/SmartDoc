@@ -1,0 +1,82 @@
+# ============================================================
+# SmartDoc 轻量试点部署覆盖（4C8G 演示机 / 中小企业试点推荐）
+# 用法：
+#   docker compose --env-file .env -f docker-compose.yml -f docker-compose.quickstart.yml -f docker-compose.lite.yml up -d --build
+# 说明：
+#   1. 将 1.5GB 内存的 ClamAV 移入可选 profile（如需启用加 --profile security-scan）
+#   2. 调整各服务内存上限与 JVM 堆，整套可在 4C8G 环境下流畅运行
+#   3. 为 ai-service 注入 host.docker.internal 映射，确保 Linux/Windows 均可直连宿主机 Ollama (qwen2.5:3b)
+# ============================================================
+
+services:
+  clamav:
+    profiles: ["security-scan"]
+
+  mysql:
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1024M }
+
+  redis:
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+
+  rabbitmq:
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+
+  minio:
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+
+  user-service:
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m"
+    deploy:
+      resources:
+        limits: { cpus: "0.75", memory: 512M }
+
+  file-service:
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m"
+      SECURITY_MALWARE_SCAN_ENABLED: "${SECURITY_MALWARE_SCAN_ENABLED:-false}"
+      SECURITY_MALWARE_SCAN_REQUIRED: "${SECURITY_MALWARE_SCAN_REQUIRED:-false}"
+    deploy:
+      resources:
+        limits: { cpus: "0.75", memory: 512M }
+
+  ai-service:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx768m"
+    deploy:
+      resources:
+        limits: { cpus: "1.5", memory: 1024M }
+
+  document-service:
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx640m"
+      AI_SERVICE_URL: "http://ai-service:8083"
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 896M }
+
+  gateway-service:
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m"
+    deploy:
+      resources:
+        limits: { cpus: "0.75", memory: 512M }

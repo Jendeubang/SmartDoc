@@ -104,4 +104,9 @@ public interface DocumentService {
      * @return 恢复后的文档VO
      */
     DocumentVO restoreVersion(String documentId, Integer versionNumber, Long userId);
+
+    /**
+     * 基于知识库维度检查 SHA-256 指纹或同名文档重复。
+     */
+    java.util.Map<String, Object> checkDuplicate(String knowledgeBaseId, String contentHash, String title, Long userId);
 }

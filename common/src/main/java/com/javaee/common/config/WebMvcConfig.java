@@ -2,14 +2,17 @@ package com.javaee.common.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * @description: Web配置（跨域/拦截器）
+ * @description: Web配置（跨域/拦截器/全局 UTF-8 字符串编码）
  */
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
@@ -19,6 +22,23 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Value("${spring.profiles.active:}")
     private String activeProfiles;
+
+    /**
+     * 强制所有 StringHttpMessageConverter 默认使用 UTF-8，彻底避免 text/plain 未带 charset 时被 ISO-8859-1 解码导致中文乱码。
+     */
+    @Override
+    public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
+        boolean found = false;
+        for (HttpMessageConverter<?> converter : converters) {
+            if (converter instanceof StringHttpMessageConverter strConv) {
+                strConv.setDefaultCharset(StandardCharsets.UTF_8);
+                found = true;
+            }
+        }
+        if (!found) {
+            converters.add(0, new StringHttpMessageConverter(StandardCharsets.UTF_8));
+        }
+    }
 
     /**
      * 配置跨域请求

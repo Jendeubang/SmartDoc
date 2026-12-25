@@ -7,15 +7,13 @@
 
       <section class="profile-card" v-loading="loading">
         <header class="profile-header">
-          <p class="eyebrow">ACCOUNT SETTINGS</p>
           <div class="header-title-row"><h1>个人信息</h1><el-button plain @click="router.push('/ai-settings')">模型配置</el-button></div>
-          <p>管理头像和个性签名。注册时设置的昵称将作为你的登录名称，无法修改。</p>
         </header>
 
         <div class="profile-content">
           <aside class="avatar-panel">
             <el-avatar :size="108" :src="avatarPreview || undefined" class="profile-avatar">
-              {{ profileForm.username.charAt(0).toUpperCase() }}
+              {{ (profileForm.nickname || profileForm.username || 'U').charAt(0).toUpperCase() }}
             </el-avatar>
             <el-button plain class="avatar-button" :loading="uploading" @click="avatarInputRef?.click()">更换头像</el-button>
             <input ref="avatarInputRef" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden @change="handleAvatarChange" />
@@ -23,12 +21,25 @@
           </aside>
 
           <el-form class="profile-form" label-position="top" @submit.prevent>
-            <el-form-item label="登录昵称">
-              <el-input :model-value="profileForm.username" disabled />
-              <div class="field-hint">此昵称在注册时确定，可用于登录，暂不支持修改。</div>
+            <el-form-item label="登录用户名">
+              <el-input v-model="profileForm.username" maxlength="64" placeholder="2~64 位字母、数字、下划线或中文" />
+            </el-form-item>
+            <el-form-item label="显示昵称">
+              <el-input v-model="profileForm.nickname" maxlength="64" placeholder="用于知识库负责人、审阅记录与侧边栏显示" />
+            </el-form-item>
+            <el-form-item label="联系邮箱">
+              <el-input v-model="profileForm.email" maxlength="128" placeholder="例如 name@company.com" />
+            </el-form-item>
+            <el-form-item label="企业微信资料联动">
+              <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px;padding:8px 12px;border-radius:8px;background:#f5fbfd;border:1px solid #e3eef4;">
+                <span style="font-size:13px;color:#526a7e;">
+                  {{ profileForm.wecomUserId ? `已绑定企微成员：${profileForm.wecomUserId}` : '当前账号尚未绑定企业微信成员' }}
+                </span>
+                <el-button size="small" plain :disabled="!profileForm.wecomUserId" :loading="syncingWeCom" @click="syncWeCom">同步企微资料</el-button>
+              </div>
             </el-form-item>
             <el-form-item label="个性签名">
-              <el-input v-model="profileForm.signature" type="textarea" :rows="4" maxlength="160" show-word-limit placeholder="介绍一下自己吧" />
+              <el-input v-model="profileForm.signature" type="textarea" :rows="3" maxlength="160" show-word-limit placeholder="介绍一下自己吧" />
             </el-form-item>
             <el-form-item label="用户 ID">
               <el-input :model-value="String(currentUserId || '')" disabled />
@@ -57,6 +68,7 @@ const router = useRouter()
 const loading = ref(false)
 const saving = ref(false)
 const uploading = ref(false)
+const syncingWeCom = ref(false)
 const avatarInputRef = ref(null)
 const avatarPreview = ref('')
 let blobPreviewUrl = ''
@@ -69,7 +81,7 @@ const currentUserId = computed(() => {
     return localStorage.getItem('userId') || ''
   }
 })
-const profileForm = ref({ username: '', signature: '', avatarFileId: '' })
+const profileForm = ref({ username: '', nickname: '', email: '', signature: '', avatarFileId: '', wecomUserId: '' })
 const PROFILE_UPDATED_KEY = 'smartdoc_profile_updated_at'
 
 const notifyProfileUpdated = (profile = {}) => {
@@ -124,8 +136,11 @@ const loadProfile = async () => {
     const user = response?.data || {}
     profileForm.value = {
       username: user.username || '',
+      nickname: user.nickname || '',
+      email: user.email || '',
       signature: user.signature || '',
-      avatarFileId: user.avatarFileId || ''
+      avatarFileId: user.avatarFileId || '',
+      wecomUserId: user.wecomUserId || ''
     }
     await fetchAvatar(user.avatarFileId)
   } catch (error) {
@@ -164,10 +179,36 @@ const handleAvatarChange = async (event) => {
   }
 }
 
+const syncWeCom = async () => {
+  syncingWeCom.value = true
+  try {
+    const res = await userApi.syncWeComProfile()
+    ElMessage.success(res?.data?.message || '已同步企业微信最新资料')
+    await loadProfile()
+    notifyProfileUpdated({
+      username: profileForm.value.username,
+      nickname: profileForm.value.nickname,
+      email: profileForm.value.email,
+      avatarFileId: profileForm.value.avatarFileId
+    })
+  } catch (error) {
+    ElMessage.error(error?.response?.data?.message || error?.message || '同步企微资料失败')
+  } finally {
+    syncingWeCom.value = false
+  }
+}
+
 const saveProfile = async () => {
+  if (!profileForm.value.username.trim()) {
+    ElMessage.warning('登录用户名不能为空')
+    return
+  }
   saving.value = true
   try {
     const response = await userApi.updateProfile({
+      username: profileForm.value.username.trim(),
+      nickname: profileForm.value.nickname.trim(),
+      email: profileForm.value.email.trim(),
       signature: profileForm.value.signature.trim(),
       avatarFileId: profileForm.value.avatarFileId || ''
     })
@@ -175,16 +216,21 @@ const saveProfile = async () => {
     let cached = {}
     try { cached = JSON.parse(localStorage.getItem(STORAGE_KEYS.USER_INFO) || '{}') } catch { cached = {} }
     localStorage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify({ ...cached, ...updated }))
+    profileForm.value.username = updated.username || profileForm.value.username.trim()
+    profileForm.value.nickname = updated.nickname ?? profileForm.value.nickname.trim()
+    profileForm.value.email = updated.email ?? profileForm.value.email.trim()
     profileForm.value.signature = updated.signature || profileForm.value.signature.trim()
     profileForm.value.avatarFileId = updated.avatarFileId || profileForm.value.avatarFileId
     notifyProfileUpdated({
       ...updated,
-      username: updated.username || profileForm.value.username,
+      username: profileForm.value.username,
+      nickname: profileForm.value.nickname,
+      email: profileForm.value.email,
       avatarFileId: profileForm.value.avatarFileId
     })
     ElMessage.success('个人信息已保存')
   } catch (error) {
-    ElMessage.error(error?.response?.data?.message || '保存个人信息失败')
+    ElMessage.error(error?.response?.data?.message || error?.message || '保存个人信息失败')
   } finally {
     saving.value = false
   }

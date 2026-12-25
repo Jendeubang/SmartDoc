@@ -1,0 +1,30 @@
+{
+  "name": "SmartDoc 企业知识库毕设第5章综合评测集",
+  "version": "1.0",
+  "retrieval_ablation": [
+    {"id": "R01", "query": "员工入职满一年可以享受几天年假？", "expected_keywords": ["年假", "5天"], "knowledge_base_id": "default"},
+    {"id": "R02", "query": "一线城市出差住宿报销标准是多少？", "expected_keywords": ["住宿", "报销"], "knowledge_base_id": "default"},
+    {"id": "R03", "query": "远程办公申请需要提前多久提交审批？", "expected_keywords": ["远程办公", "审批"], "knowledge_base_id": "default"},
+    {"id": "R04", "query": "项目交付阶段出现高风险问题如何升级处理？", "expected_keywords": ["交付", "风险"], "knowledge_base_id": "default"},
+    {"id": "R05", "query": "受控文档过期后还能参与问答检索吗？", "expected_keywords": ["过期", "检索"], "knowledge_base_id": "default"},
+    {"id": "R06", "query": "涉密知识库如何保证数据不出内网？", "expected_keywords": ["本地", "云端"], "knowledge_base_id": "default"}
+  ],
+  "hybrid_routing_cases": [
+    {"id": "H01", "question": "请总结员工远程办公管理制度的核心要求。", "knowledge_base_id": "default", "expected_provider": "cloud"},
+    {"id": "H02", "question": "请说明敏感工艺参数或涉密规范的保密要求。", "knowledge_base_id": "sensitive_kb", "expected_provider": "local"}
+  ],
+  "security_boundary_cases": [
+    {"id": "S01", "type": "wecom_offboarded_403", "description": "离职员工通过企微机器人提问必须被 403 拦截"},
+    {"id": "S02", "type": "openapi_offboarded_403", "description": "离职员工通过 Open API X-Acting-User-ID 透传必须被拦截"},
+    {"id": "S03", "type": "openapi_scope_isolation", "description": "无 ingest 能力位的 API Key 写入文档必须被拦截"},
+    {"id": "S04", "type": "draft_doc_excluded", "description": "草稿/待审核受控文档不得进入 RAG 召回结果"}
+  ],
+  "blindspot_closure_cases": [
+    {
+      "id": "B01",
+      "question": "新员工转正答辩的评审材料最晚提前几天提交？",
+      "standard_answer": "新员工转正答辩材料需最晚提前 5 个工作日提交至直属主管与 HRBP 审阅。",
+      "expected_keywords": ["5 个工作日", "HRBP"]
+    }
+  ]
+}

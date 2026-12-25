@@ -1,0 +1,34 @@
+# ============================================================
+# SmartDoc 可选本地离线 ASR Sidecar（faster-whisper）
+# 用法：
+#   docker compose --env-file .env -f docker-compose.yml -f docker-compose.quickstart.yml -f docker-compose.asr.yml --profile asr up -d --build
+# ============================================================
+
+services:
+  asr:
+    profiles: ["asr"]
+    build:
+      context: .
+      dockerfile: deploy/asr/Dockerfile
+    container_name: smartdoc-local-asr
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: "${WHISPER_MODEL:-small}"
+      WHISPER_DEVICE: "${WHISPER_DEVICE:-cpu}"
+      WHISPER_COMPUTE: "${WHISPER_COMPUTE:-int8}"
+    volumes:
+      - asr-models:/models/huggingface
+    expose:
+      - "9000"
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2048M }
+    security_opt: ["no-new-privileges:true"]
+
+  ai-service:
+    environment:
+      SMARTDOC_LOCAL_ASR_ENABLED: "${SMARTDOC_LOCAL_ASR_ENABLED:-true}"
+      SMARTDOC_LOCAL_ASR_URL: "${SMARTDOC_LOCAL_ASR_URL:-http://asr:9000/v1/audio/transcriptions}"
+
+volumes:
+  asr-models:

@@ -26,7 +26,7 @@ public class SecurityConfig {
         http.csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/internal/**").permitAll()
+                .requestMatchers("/api/internal/**", "/api/ai/wecom/callback", "/api/open/v1/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/error", "/", "/index.html",
                         "/agent-workbench.html", "/static/**", "/ws/**").permitAll()
                 .requestMatchers("/actuator/**", "/swagger-ui.html", "/swagger-ui/**",

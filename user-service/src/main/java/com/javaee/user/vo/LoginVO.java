@@ -21,4 +21,9 @@ public class LoginVO {
      * 用户信息
      */
     private UserVO user;
+
+    /**
+     * 是否使用弱口令（如 123456），仅用于前端提示修改密码
+     */
+    private Boolean weakPassword;
 }

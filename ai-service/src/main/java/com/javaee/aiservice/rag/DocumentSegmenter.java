@@ -25,6 +25,7 @@ public class DocumentSegmenter {
 
     public enum StrategyType {
         AUTO("自动选择"),
+        PARENT_CHILD("父子分段（小块精准召回 + 完整父段生成）"),
         FIXED_LENGTH("固定长度分段"),
         CHAPTER("按章节分段"),
         SEMANTIC("语义分段"),
@@ -50,7 +51,10 @@ public class DocumentSegmenter {
     @Autowired
     private SemanticSegmentStrategy semanticStrategy;
 
-    private StrategyType defaultStrategy = StrategyType.CHAPTER;
+    @Autowired(required = false)
+    private ParentChildSegmentStrategy parentChildStrategy;
+
+    private StrategyType defaultStrategy = StrategyType.PARENT_CHILD;
 
     public List<SegmentStrategy.Segment> segment(String documentId, String content) {
         return segment(documentId, content, defaultStrategy);
@@ -131,7 +135,10 @@ public class DocumentSegmenter {
         boolean isLongDocument = content.length() > 2000;
 
         StrategyType selectedStrategy;
-        if (hasChapterMarkers) {
+        if (parentChildStrategy != null && content.length() > 350) {
+            selectedStrategy = StrategyType.PARENT_CHILD;
+            log.info("自动选择父子分段策略（兼顾章节/表格完整性与小块精准召回）");
+        } else if (hasChapterMarkers) {
             selectedStrategy = StrategyType.CHAPTER;
             log.info("检测到章节结构，使用按章节分段");
         } else if (isLongDocument) {
@@ -164,6 +171,8 @@ public class DocumentSegmenter {
     // 根据策略枚举返回对应的具体分段策略实现
     private SegmentStrategy getSingleStrategy(StrategyType strategyType) {
         switch (strategyType) {
+            case PARENT_CHILD:
+                return parentChildStrategy != null ? parentChildStrategy : chapterStrategy;
             case FIXED_LENGTH:
                 return fixedLengthStrategy;
             case CHAPTER:

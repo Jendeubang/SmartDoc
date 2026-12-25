@@ -89,6 +89,26 @@ public class AuthSessionService {
         return String.valueOf(userId).equals(redis.opsForValue().get(sessionKey(sessionId)));
     }
 
+    // 统计用户当前活跃会话数（剔除已自然过期的会话键）
+    public int activeSessionCount(Long userId) {
+        if (userId == null) return 0;
+        try {
+            Set<String> ids = redis.opsForSet().members(userSessionsKey(userId));
+            if (ids == null || ids.isEmpty()) return 0;
+            int active = 0;
+            for (String sid : ids) {
+                if (isSessionActive(userId, sid)) {
+                    active++;
+                } else {
+                    redis.opsForSet().remove(userSessionsKey(userId), sid);
+                }
+            }
+            return active;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     // 删除单个会话：校验归属后清除会话键、刷新令牌键，并从用户会话集合中移除
     private void removeSession(Long userId, String sessionId) {
         if (sessionId == null) return;

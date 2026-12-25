@@ -277,9 +277,9 @@ public class ToolboxJobService {
     }
 
     private byte[] ocr(DocumentVO document, Map<String, Object> job) {
-        update(job, 50, "Running OCR recognition");
-        String text = DocumentParserUtil.parseDocument(fileClient.download(document), document.getTitle());
-        if (text.isBlank()) throw new BusinessException("No text was detected in this file");
+        update(job, 50, "正在执行 OCR 识别");
+        String text = DocumentParserUtil.ocrDocument(fileClient.download(document), document.getTitle());
+        if (text.isBlank()) throw new BusinessException("未能从该文件中识别出文字，请确认图片清晰或为有效 PDF");
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -335,27 +335,154 @@ public class ToolboxJobService {
 
     private byte[] docxToPdf(DocumentVO document, Map<String, Object> job) throws Exception {
         requireExtension(document, ".docx", "DOCX to PDF");
-        update(job, 45, "Converting DOCX to PDF");
+        update(job, 45, "正在将 Word 转换为 PDF");
         Path directory = Files.createTempDirectory("smartdoc-docx-pdf-");
         try {
             Path input = directory.resolve("source.docx");
             Path output = directory.resolve("source.pdf");
+            Path profileDir = directory.resolve("lo-profile");
+            Files.createDirectories(profileDir);
             Files.write(input, fileClient.download(document));
-            Process process = new ProcessBuilder("libreoffice", "--headless", "--convert-to", "pdf", "--outdir", directory.toString(), input.toString())
+            Process process = new ProcessBuilder(
+                    "libreoffice",
+                    "--headless",
+                    "--norestore",
+                    "-env:UserInstallation=" + profileDir.toUri(),
+                    "--convert-to", "pdf",
+                    "--outdir", directory.toString(),
+                    input.toString())
                     .redirectErrorStream(true).start();
             if (!process.waitFor(120, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                throw new BusinessException("DOCX to PDF conversion timed out");
+                throw new BusinessException("Word 转 PDF 超时，请稍后重试");
             }
             String commandOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (process.exitValue() != 0 || !Files.exists(output)) {
-                throw new BusinessException("DOCX to PDF conversion failed" + (commandOutput.isBlank() ? "" : ": " + commandOutput.trim()));
+                throw new BusinessException("Word 转 PDF 失败" + (commandOutput.isBlank() ? "" : ": " + commandOutput.trim()));
             }
-            update(job, 85, "Generating PDF result");
+            update(job, 85, "正在生成 PDF 文件");
             return Files.readAllBytes(output);
         } finally {
             deleteDirectory(directory);
         }
+    }
+
+    /**
+     * 直接将任意在线正文或粘贴文本导出为 Word (.docx) 或 PDF (.pdf)。
+     */
+    public byte[] exportContent(String title, String content, String format) throws Exception {
+        String text = content == null ? "" : content.trim();
+        if (text.isEmpty()) {
+            throw new BusinessException("导出内容不能为空");
+        }
+        String safeTitle = (title == null || title.isBlank()) ? "SmartDoc文档" : title.trim();
+        String fmt = Optional.ofNullable(format).orElse("").trim().toLowerCase(Locale.ROOT);
+        if ("docx".equals(fmt)) {
+            return buildDocxFromText(safeTitle, text);
+        }
+        if ("pdf".equals(fmt)) {
+            return buildPdfFromText(safeTitle, text);
+        }
+        throw new BusinessException("仅支持导出 docx 或 pdf 格式");
+    }
+
+    private byte[] buildDocxFromText(String title, String text) throws IOException {
+        try (XWPFDocument word = new XWPFDocument(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            var titlePara = word.createParagraph();
+            var titleRun = titlePara.createRun();
+            titleRun.setBold(true);
+            titleRun.setFontSize(16);
+            titleRun.setText(title);
+            for (String rawLine : text.replace("\r\n", "\n").split("\n")) {
+                String line = rawLine.trim();
+                if (line.isEmpty() || line.startsWith("<!--")) continue;
+                var para = word.createParagraph();
+                var run = para.createRun();
+                if (line.startsWith("### ")) {
+                    run.setBold(true);
+                    run.setFontSize(12);
+                    run.setText(line.substring(4).trim());
+                } else if (line.startsWith("## ")) {
+                    run.setBold(true);
+                    run.setFontSize(13);
+                    run.setText(line.substring(3).trim());
+                } else if (line.startsWith("# ")) {
+                    run.setBold(true);
+                    run.setFontSize(15);
+                    run.setText(line.substring(2).trim());
+                } else {
+                    run.setFontSize(11);
+                    run.setText(line);
+                }
+            }
+            word.write(bytes);
+            return bytes.toByteArray();
+        }
+    }
+
+    private byte[] buildPdfFromText(String title, String text) throws Exception {
+        Path directory = Files.createTempDirectory("smartdoc-text-pdf-");
+        try {
+            Path profileDir = directory.resolve("lo-profile");
+            Files.createDirectories(profileDir);
+            Path input = directory.resolve("source.html");
+            Path output = directory.resolve("source.pdf");
+            StringBuilder body = new StringBuilder();
+            body.append("<h1>").append(escapeHtml(title)).append("</h1>\n");
+            for (String rawLine : text.replace("\r\n", "\n").split("\n")) {
+                String line = rawLine.trim();
+                if (line.isEmpty() || line.startsWith("<!--")) continue;
+                if (line.startsWith("### ")) {
+                    body.append("<h3>").append(escapeHtml(line.substring(4).trim())).append("</h3>\n");
+                } else if (line.startsWith("## ")) {
+                    body.append("<h2>").append(escapeHtml(line.substring(3).trim())).append("</h2>\n");
+                } else if (line.startsWith("# ")) {
+                    body.append("<h1>").append(escapeHtml(line.substring(2).trim())).append("</h1>\n");
+                } else {
+                    body.append("<p>").append(escapeHtml(line)).append("</p>\n");
+                }
+            }
+            String html = """
+                    <!DOCTYPE html>
+                    <html lang="zh-CN">
+                    <head>
+                    <meta charset="UTF-8" />
+                    <style>
+                      body { font-family: "Noto Serif CJK SC", "Noto Sans CJK SC", sans-serif; color: #222; line-height: 1.75; font-size: 11.5pt; margin: 22mm 18mm; }
+                      h1 { font-size: 17pt; margin: 0 0 12pt; border-bottom: 1px solid #d9e0da; padding-bottom: 6pt; }
+                      h2 { font-size: 13.5pt; margin: 14pt 0 6pt; }
+                      h3 { font-size: 12pt; margin: 10pt 0 4pt; }
+                      p { margin: 0 0 8pt; white-space: pre-wrap; word-break: break-word; }
+                    </style>
+                    </head>
+                    <body>
+                    """ + body + "</body></html>";
+            Files.writeString(input, html, StandardCharsets.UTF_8);
+            Process process = new ProcessBuilder(
+                    "libreoffice",
+                    "--headless",
+                    "--norestore",
+                    "-env:UserInstallation=" + profileDir.toUri(),
+                    "--convert-to", "pdf",
+                    "--outdir", directory.toString(),
+                    input.toString())
+                    .redirectErrorStream(true).start();
+            if (!process.waitFor(120, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new BusinessException("生成 PDF 超时，请稍后重试");
+            }
+            String commandOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (process.exitValue() != 0 || !Files.exists(output)) {
+                throw new BusinessException("生成 PDF 失败" + (commandOutput.isBlank() ? "" : ": " + commandOutput.trim()));
+            }
+            return Files.readAllBytes(output);
+        } finally {
+            deleteDirectory(directory);
+        }
+    }
+
+    private String escapeHtml(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private byte[] pdfToDocx(DocumentVO document, Map<String, Object> job) throws IOException {
@@ -494,12 +621,28 @@ public class ToolboxJobService {
     private Set<Integer> parsePages(String rawPages) {
         Set<Integer> pages = new TreeSet<>();
         if (rawPages == null || rawPages.isBlank()) return pages;
-        for (String part : rawPages.split(",")) {
-            String[] range = part.trim().split("-");
-            int start = Integer.parseInt(range[0].trim());
-            int end = range.length > 1 ? Integer.parseInt(range[1].trim()) : start;
-            if (start < 1 || end < 1) throw new BusinessException("PDF page numbers must start at 1");
-            for (int page = Math.min(start, end); page <= Math.max(start, end); page++) pages.add(page);
+        String normalized = rawPages
+                .replace('，', ',')
+                .replace('、', ',')
+                .replace('；', ',')
+                .replace(';', ',')
+                .replace('—', '-')
+                .replace('–', '-')
+                .replace('~', '-')
+                .replace('～', '-');
+        try {
+            for (String part : normalized.split(",")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) continue;
+                String[] range = trimmed.split("-");
+                if (range.length > 2) throw new BusinessException("页码格式有误，请输入例如 1-3,5");
+                int start = Integer.parseInt(range[0].trim());
+                int end = range.length > 1 ? Integer.parseInt(range[1].trim()) : start;
+                if (start < 1 || end < 1) throw new BusinessException("PDF 页码必须从 1 开始");
+                for (int page = Math.min(start, end); page <= Math.max(start, end); page++) pages.add(page);
+            }
+        } catch (NumberFormatException ex) {
+            throw new BusinessException("页码格式有误，请输入例如 1-3,5");
         }
         return pages;
     }

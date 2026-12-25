@@ -1,0 +1,4 @@
+﻿"Strategy","Queries","RecallAt3","AvgLatencyMs","ParentExpandedHits","PromptTokens"
+"FIXED_LENGTH","5","100%","211.8","0","RAG上下文"
+"PARENT_CHILD","5","100%","252.8","10","RAG上下文"
+"FAQ_DIRECT_HIT (0 Token)","1","100.0%","118","0","0 (零幻觉直出)"

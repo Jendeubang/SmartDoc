@@ -97,12 +97,18 @@ export const aiApi = {
 
     // 获取分段策略列表
     getSegmentStrategies: () => request.get('/ai/rag/segment/strategies'),
-    // 带有分段策略的文档索引
-    indexWithSegment: (documentId, content, strategy) => request.post(`/ai/agent/knowledge/index/segment?documentId=${encodeURIComponent(documentId)}&strategy=${encodeURIComponent(strategy || 'AUTO')}`, content, { headers: { 'Content-Type': 'text/plain' } }),
+    // 带有分段策略的文档索引（强制 charset=utf-8 避免中文乱码）
+    indexWithSegment: (documentId, content, strategy) => request.post(`/ai/agent/knowledge/index/segment?documentId=${encodeURIComponent(documentId)}&strategy=${encodeURIComponent(strategy || 'AUTO')}`, content, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
     getKnowledgeJobs: (config = {}) => request.get('/ai/agent/knowledge/jobs', config),
-    retryKnowledgeJob: (jobId, content) => request.post(`/ai/agent/knowledge/jobs/${jobId}/retry`, content, { headers: { 'Content-Type': 'text/plain' } }),
+    retryKnowledgeJob: (jobId, content) => request.post(`/ai/agent/knowledge/jobs/${jobId}/retry`, content, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
     // 获取已分段的列表
     getDocumentSegments: (documentId) => request.get(`/ai/rag/document/${documentId}/segments`),
+    // P1 切片手工修剪与补充 FAQ
+    updateDocumentSegment: (documentId, segmentId, data) => request.put(`/ai/rag/document/${encodeURIComponent(documentId)}/segments/${encodeURIComponent(segmentId)}`, data),
+    deleteDocumentSegment: (documentId, segmentId) => request.delete(`/ai/rag/document/${encodeURIComponent(documentId)}/segments/${encodeURIComponent(segmentId)}`),
+    addFaqSegment: (documentId, data) => request.post(`/ai/rag/document/${encodeURIComponent(documentId)}/segments/faq`, data),
+    // Item 5: 知识库检索命中测试台
+    hitTest: (data) => request.post('/ai/rag/hit-test', data),
     getIndexedDocuments: (config = {}) => request.get('/ai/rag/documents', config),
     removeIndexedDocument: (documentId) => request.delete(`/ai/rag/document/${documentId}`),
     getIndexMetadata: (documentId) => request.get(`/ai/rag/document/${documentId}/metadata`),
@@ -114,9 +120,9 @@ export const aiApi = {
      * 基于知识库直接搜索并回答，不带历史记忆，追求极致准确
      */
     ragQuery: (question) => {
-        // 后端 @RequestBody 是 String，需要发纯文本
+        // 后端 @RequestBody 是 String，需要发纯文本并显式声明 UTF-8
         return request.post('/ai/rag/query?strategy=HYBRID', question, {
-            headers: { 'Content-Type': 'text/plain' }
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         })
     },
 
