@@ -704,9 +704,10 @@ const send = async () => {
     webSearchEnabled: !isSensitiveScope.value && webSearchEnabled.value,
     conversationId: conversationId.value || undefined
   }
+  let pushed = false
+  let doneReceived = false
+  let streamError = null
   try {
-    let pushed = false
-    let streamError = null
     await kbChatApi.askStream(
       askPayload,
       {
@@ -741,6 +742,7 @@ const send = async () => {
           scrollToBottom()
         },
         onDone: done => {
+          doneReceived = true
           if (!pushed) { messages.value.push(assistantMsg); pushed = true }
           streamingStarted.value = true
           if (done?.conversationId) {
@@ -774,39 +776,39 @@ const send = async () => {
       if (!pushed) messages.value.push({ id: `e-${Date.now()}`, role: 'assistant', content: streamError, sources: [], isError: true })
       else { assistantMsg.content = assistantMsg.content || streamError; assistantMsg.isError = true }
     }
-    await loadConversations()
   } catch (error) {
-    // Graceful fallback to synchronous endpoint if proxy buffers SSE
-    try {
-      const res = await kbChatApi.ask(askPayload)
-      const payload = res.data || {}
-      if (payload.conversationId) {
-        conversationId.value = payload.conversationId
-        persistActiveConversation(payload.conversationId)
+    // Only fall back to synchronous /ask if the stream failed before delivering the reply
+    if (!doneReceived && !(pushed && assistantMsg.content)) {
+      try {
+        const res = await kbChatApi.ask(askPayload)
+        const payload = res.data || {}
+        if (payload.conversationId) {
+          conversationId.value = payload.conversationId
+          persistActiveConversation(payload.conversationId)
+        }
+        streamingStarted.value = true
+        messages.value.push({
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          content: payload.answer || '',
+          sources: payload.sources || [],
+          traceId: payload.traceId,
+          provider: payload.provider || '',
+          model: payload.model || '',
+          spaceName: payload.spaceName || '',
+          expandedKeywords: payload.expandedKeywords || [],
+          parentChildApplied: Boolean(payload.parentChildApplied),
+          rewrittenQuery: payload.rewrittenQuery || '',
+          graphTriples: payload.graphTriples || [],
+          presetName: payload.presetName || '',
+          webSearchUsed: Boolean(payload.webSearchUsed),
+          webSearchBlocked: Boolean(payload.webSearchBlocked),
+          webSearchBlockReason: payload.webSearchBlockReason || ''
+        })
+      } catch (fallbackErr) {
+        streamingStarted.value = true
+        messages.value.push({ id: `e-${Date.now()}`, role: 'assistant', content: fallbackErr?.message || error?.message || '回答失败，请稍后再试。', sources: [], isError: true })
       }
-      streamingStarted.value = true
-      messages.value.push({
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        content: payload.answer || '',
-        sources: payload.sources || [],
-        traceId: payload.traceId,
-        provider: payload.provider || '',
-        model: payload.model || '',
-        spaceName: payload.spaceName || '',
-        expandedKeywords: payload.expandedKeywords || [],
-        parentChildApplied: Boolean(payload.parentChildApplied),
-        rewrittenQuery: payload.rewrittenQuery || '',
-        graphTriples: payload.graphTriples || [],
-        presetName: payload.presetName || '',
-        webSearchUsed: Boolean(payload.webSearchUsed),
-        webSearchBlocked: Boolean(payload.webSearchBlocked),
-        webSearchBlockReason: payload.webSearchBlockReason || ''
-      })
-      await loadConversations()
-    } catch (fallbackErr) {
-      streamingStarted.value = true
-      messages.value.push({ id: `e-${Date.now()}`, role: 'assistant', content: fallbackErr?.message || error?.message || '回答失败，请稍后再试。', sources: [], isError: true })
     }
   } finally {
     stopThinkingTimer()
@@ -814,6 +816,7 @@ const send = async () => {
     streamingStarted.value = false
     scrollToBottom()
   }
+  await loadConversations()
 }
 
 const rateMessage = async (message, rating) => {

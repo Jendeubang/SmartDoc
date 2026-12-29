@@ -2,6 +2,7 @@ package com.javaee.aiservice.config;
 
 import com.javaee.common.config.security.JwtAuthenticationFilter;
 import com.javaee.aiservice.security.TrustedGatewayAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -26,6 +27,7 @@ public class SecurityConfig {
         http.csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/api/internal/**", "/api/ai/wecom/callback", "/api/open/v1/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/error", "/", "/index.html",
                         "/agent-workbench.html", "/static/**", "/ws/**").permitAll()

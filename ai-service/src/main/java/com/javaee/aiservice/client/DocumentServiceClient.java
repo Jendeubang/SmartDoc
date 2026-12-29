@@ -1,6 +1,7 @@
 package com.javaee.aiservice.client;
 
 import com.javaee.common.config.security.InternalServiceTokenProvider;
+import com.javaee.common.config.security.TenantContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -310,6 +311,10 @@ public class DocumentServiceClient {
         if (imp != null) {
             headers.set("X-User-Id", imp.userId());
             headers.set("X-Role", imp.role());
+            String orgId = TenantContext.get();
+            if (orgId != null && !orgId.isBlank()) {
+                headers.set("X-Organization-Id", orgId);
+            }
             if (internalServiceTokenProvider != null) {
                 try {
                     headers.set("X-Internal-Service-Token", internalServiceTokenProvider.getRequiredToken());

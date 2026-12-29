@@ -12,6 +12,7 @@ import com.javaee.aiservice.rag.ConversationalQueryRewriter;
 import com.javaee.aiservice.rag.DocumentSegmenter;
 import com.javaee.aiservice.rag.PermissionAwareRagService;
 import com.javaee.aiservice.rag.Reranker;
+import com.javaee.common.config.security.TenantContext;
 import com.javaee.common.exception.BusinessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
@@ -20,8 +21,13 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.BufferedReader;
@@ -233,89 +239,125 @@ public class KbChatService {
             emitter.complete();
             return emitter;
         }
+        SecurityContext capturedSecurity = SecurityContextHolder.getContext();
+        String capturedTenant = TenantContext.get();
+        String capturedRole = resolveCurrentRole(capturedSecurity);
         streamExecutor.submit(() -> {
+            if (capturedSecurity != null) {
+                SecurityContextHolder.setContext(capturedSecurity);
+            }
+            if (capturedTenant != null && !capturedTenant.isBlank()) {
+                TenantContext.set(capturedTenant);
+            }
             try {
-                String smallTalk = trySmallTalkReply(prepared.question);
-                if (smallTalk != null) {
-                    Map<String, Object> result = finalizeSmallTalkReply(prepared, smallTalk);
-                    sendEventQuietly(emitter, "meta", result);
-                    emitChunked(emitter, smallTalk);
-                    sendEventQuietly(emitter, "done", result);
-                    emitter.complete();
-                    return;
-                }
-                FaqLibraryService.FaqMatch faqHit = checkFaqDirectHit(prepared);
-                if (faqHit != null) {
-                    Map<String, Object> result = finalizeFaqDirectHit(prepared, faqHit);
-                    sendEventQuietly(emitter, "meta", result);
-                    emitChunked(emitter, faqHit.answer());
-                    sendEventQuietly(emitter, "done", result);
-                    emitter.complete();
-                    return;
-                }
-                RetrievalOutcome retrieval = retrieveAndBuildPrompt(prepared);
-                Map<String, Object> meta = new LinkedHashMap<>();
-                meta.put("conversationId", prepared.conversationId);
-                meta.put("traceId", prepared.traceId);
-                meta.put("provider", prepared.provider);
-                meta.put("sensitivityLevel", prepared.sensitivity);
-                meta.put("model", prepared.model);
-                meta.put("spaceId", prepared.spaceId);
-                meta.put("spaceName", prepared.spaceName);
-                meta.put("targetKbIds", prepared.targetKbIds);
-                meta.put("mentionDocumentIds", prepared.mentionDocumentIds);
-                meta.put("expandedKeywords", retrieval.expandedKeywords);
-                meta.put("queryExpansionMode", retrieval.queryExpansionMode);
-                meta.put("parentChildApplied", retrieval.parentChildApplied);
-                if (retrieval.rewrittenQuery != null) {
-                    meta.put("rewrittenQuery", retrieval.rewrittenQuery);
-                    meta.put("queryRewriteMode", retrieval.queryRewriteMode);
-                }
-                if (retrieval.graphTriples != null && !retrieval.graphTriples.isEmpty()) {
-                    meta.put("graphTriples", retrieval.graphTriples);
-                }
-                if (prepared.presetName != null) meta.put("presetName", prepared.presetName);
-                meta.put("webSearchUsed", retrieval.webSearchUsed);
-                meta.put("webSearchBlocked", retrieval.webSearchBlocked);
-                if (retrieval.webSearchBlockReason != null) meta.put("webSearchBlockReason", retrieval.webSearchBlockReason);
-                meta.put("sources", retrieval.sources);
-                sendEventQuietly(emitter, "meta", meta);
+                documents.runAsUser(userId, capturedRole, () -> {
+                    try {
+                        String smallTalk = trySmallTalkReply(prepared.question);
+                        if (smallTalk != null) {
+                            Map<String, Object> result = finalizeSmallTalkReply(prepared, smallTalk);
+                            sendEventQuietly(emitter, "meta", result);
+                            emitChunked(emitter, smallTalk);
+                            sendEventQuietly(emitter, "done", result);
+                            emitter.complete();
+                            return null;
+                        }
+                        FaqLibraryService.FaqMatch faqHit = checkFaqDirectHit(prepared);
+                        if (faqHit != null) {
+                            Map<String, Object> result = finalizeFaqDirectHit(prepared, faqHit);
+                            sendEventQuietly(emitter, "meta", result);
+                            emitChunked(emitter, faqHit.answer());
+                            sendEventQuietly(emitter, "done", result);
+                            emitter.complete();
+                            return null;
+                        }
+                        RetrievalOutcome retrieval = retrieveAndBuildPrompt(prepared);
+                        Map<String, Object> meta = new LinkedHashMap<>();
+                        meta.put("conversationId", prepared.conversationId);
+                        meta.put("traceId", prepared.traceId);
+                        meta.put("provider", prepared.provider);
+                        meta.put("sensitivityLevel", prepared.sensitivity);
+                        meta.put("model", prepared.model);
+                        meta.put("spaceId", prepared.spaceId);
+                        meta.put("spaceName", prepared.spaceName);
+                        meta.put("targetKbIds", prepared.targetKbIds);
+                        meta.put("mentionDocumentIds", prepared.mentionDocumentIds);
+                        meta.put("expandedKeywords", retrieval.expandedKeywords);
+                        meta.put("queryExpansionMode", retrieval.queryExpansionMode);
+                        meta.put("parentChildApplied", retrieval.parentChildApplied);
+                        if (retrieval.rewrittenQuery != null) {
+                            meta.put("rewrittenQuery", retrieval.rewrittenQuery);
+                            meta.put("queryRewriteMode", retrieval.queryRewriteMode);
+                        }
+                        if (retrieval.graphTriples != null && !retrieval.graphTriples.isEmpty()) {
+                            meta.put("graphTriples", retrieval.graphTriples);
+                        }
+                        if (prepared.presetName != null) meta.put("presetName", prepared.presetName);
+                        meta.put("webSearchUsed", retrieval.webSearchUsed);
+                        meta.put("webSearchBlocked", retrieval.webSearchBlocked);
+                        if (retrieval.webSearchBlockReason != null) meta.put("webSearchBlockReason", retrieval.webSearchBlockReason);
+                        meta.put("sources", retrieval.sources);
+                        sendEventQuietly(emitter, "meta", meta);
 
-                String answer;
-                long promptTokens = retrieval.estimatedPromptTokens;
-                long completionTokens;
-                if (retrieval.contextEmpty) {
-                    answer = noHitMessage();
-                    sendEventQuietly(emitter, "delta", Map.of("text", answer));
-                    completionTokens = Math.max(1, answer.length() / 4);
-                    recordBlindspotQuietly(prepared, body);
-                } else if (prepared.localOnly) {
-                    ModelReply reply = streamLocalModel(prepared.config, retrieval.promptText, prepared.temperature, retrieval.historyRows,
-                            delta -> sendEventQuietly(emitter, "delta", Map.of("text", delta)));
-                    answer = reply.content;
-                    if (reply.promptTokens > 0) promptTokens = reply.promptTokens;
-                    completionTokens = reply.completionTokens > 0 ? reply.completionTokens : Math.max(1, answer.length() / 4);
-                } else {
-                    answer = chat.callChatApi(retrieval.promptText);
-                    emitChunked(emitter, answer);
-                    completionTokens = Math.max(1, answer.length() / 4);
-                }
-                if (!retrieval.contextEmpty && isNoHitAnswer(answer)) {
-                    recordBlindspotQuietly(prepared, body);
-                }
-                Map<String, Object> result = finalizeSuccess(prepared, retrieval, answer, promptTokens, completionTokens);
-                sendEventQuietly(emitter, "done", result);
-                emitter.complete();
-            } catch (Exception e) {
-                recordFailure(prepared, e);
-                String msg = (e instanceof BusinessException) ? e.getMessage()
-                        : (prepared.localOnly ? "本地推理服务暂不可用，已阻止回退到云端模型：" + safeMessage(e)
-                        : "知识库问答失败：" + safeMessage(e));
-                sendEventQuietly(emitter, "error", Map.of("message", msg, "traceId", prepared.traceId));
-                emitter.complete();
+                        String answer;
+                        long promptTokens = retrieval.estimatedPromptTokens;
+                        long completionTokens;
+                        if (retrieval.contextEmpty) {
+                            answer = noHitMessage();
+                            sendEventQuietly(emitter, "delta", Map.of("text", answer));
+                            completionTokens = Math.max(1, answer.length() / 4);
+                            recordBlindspotQuietly(prepared, body);
+                        } else if (prepared.localOnly) {
+                            ModelReply reply = streamLocalModel(prepared.config, retrieval.promptText, prepared.temperature, retrieval.historyRows,
+                                    delta -> sendEventQuietly(emitter, "delta", Map.of("text", delta)));
+                            answer = reply.content;
+                            if (reply.promptTokens > 0) promptTokens = reply.promptTokens;
+                            completionTokens = reply.completionTokens > 0 ? reply.completionTokens : Math.max(1, answer.length() / 4);
+                        } else {
+                            answer = chat.callChatApi(retrieval.promptText);
+                            emitChunked(emitter, answer);
+                            completionTokens = Math.max(1, answer.length() / 4);
+                        }
+                        if (!retrieval.contextEmpty && isNoHitAnswer(answer)) {
+                            recordBlindspotQuietly(prepared, body);
+                        }
+                        Map<String, Object> result = finalizeSuccess(prepared, retrieval, answer, promptTokens, completionTokens);
+                        sendEventQuietly(emitter, "done", result);
+                        emitter.complete();
+                    } catch (Exception e) {
+                        recordFailure(prepared, e);
+                        String msg = (e instanceof BusinessException) ? e.getMessage()
+                                : (prepared.localOnly ? "本地推理服务暂不可用，已阻止回退到云端模型：" + safeMessage(e)
+                                : "知识库问答失败：" + safeMessage(e));
+                        sendEventQuietly(emitter, "error", Map.of("message", msg, "traceId", prepared.traceId));
+                        emitter.complete();
+                    }
+                    return null;
+                });
+            } finally {
+                TenantContext.clear();
+                SecurityContextHolder.clearContext();
             }
         });
         return emitter;
+    }
+
+    private String resolveCurrentRole(SecurityContext security) {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            String roleHeader = attrs.getRequest().getHeader("X-Role");
+            if (roleHeader != null && !roleHeader.isBlank()) {
+                return roleHeader.trim();
+            }
+        }
+        if (security != null) {
+            Authentication auth = security.getAuthentication();
+            if (auth != null && auth.getAuthorities() != null) {
+                boolean isAdmin = auth.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_ADMIN".equalsIgnoreCase(a.getAuthority())
+                                || "admin".equalsIgnoreCase(a.getAuthority()));
+                if (isAdmin) return "admin";
+            }
+        }
+        return "user";
     }
 
     /**

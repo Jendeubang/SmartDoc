@@ -9,15 +9,11 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined
-          if (id.includes('/docx/') || id.includes('\\docx\\')) return 'docx-vendor'
-          if (id.includes('@stomp/stompjs') || id.includes('sockjs-client')) return 'realtime-vendor'
-          if (id.includes('/axios/') || id.includes('\\axios\\')) return 'http-vendor'
-          if (id.includes('@element-plus/icons-vue')) return 'ep-icons'
-          if (id.includes('element-plus')) return 'element-plus'
-          if (id.includes('vue-router') || id.includes('/vue/') || id.includes('\\vue\\')) return 'vue-vendor'
-          return 'vendor'
+        manualChunks: {
+          'vue-vendor': ['vue', 'vue-router'],
+          'element-plus': ['element-plus'],
+          'ep-icons': ['@element-plus/icons-vue'],
+          'http-vendor': ['axios'],
         }
       }
     }
