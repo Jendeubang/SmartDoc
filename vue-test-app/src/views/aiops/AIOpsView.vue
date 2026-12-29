@@ -101,6 +101,10 @@
               <el-button plain @click="openSuiteDialog(null)">+ 新建题库</el-button>
               <el-button v-if="currentSuite" plain @click="openSuiteDialog(currentSuite)">编辑</el-button>
               <el-button v-if="currentSuite" plain type="danger" @click="removeSuite(currentSuite)">删除</el-button>
+              <el-button v-if="currentSuite" plain @click="openScheduleDialog">定时回归</el-button>
+              <el-tag v-if="currentSchedule?.enabled" size="small" :type="currentSchedule.lastStatus === 'regressed' ? 'danger' : 'success'">
+                {{ currentSchedule.lastStatus === 'regressed' ? '回归退化' : `每${currentSchedule.intervalHours}h自动回归` }}
+              </el-tag>
 
               <div class="eval-toolbar-right">
                 <el-radio-group v-model="evalMode" size="small">
@@ -237,6 +241,65 @@
             </el-table>
           </section>
         </el-tab-pane>
+
+        <!-- Tab 4: 运维健康与数据库状态 -->
+        <el-tab-pane label="运维健康" name="opsHealth">
+          <section class="metric-grid" style="grid-template-columns:repeat(4, 1fr)">
+            <article class="metric-card">
+              <div class="metric-icon green"><el-icon><Timer /></el-icon></div>
+              <div>
+                <span>P95 响应耗时</span>
+                <strong>{{ opsHealth.sla?.p95Ms || 0 }}<em>ms</em></strong>
+                <small>P50 {{ opsHealth.sla?.p50Ms || 0 }}ms · P99 {{ opsHealth.sla?.p99Ms || 0 }}ms</small>
+              </div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-icon rose"><el-icon><Warning /></el-icon></div>
+              <div>
+                <span>问答错误率</span>
+                <strong>{{ opsHealth.sla?.errorRate ?? 0 }}<em>%</em></strong>
+                <small>{{ opsHealth.sla?.errorTraces || 0 }} / {{ opsHealth.sla?.totalTraces || 0 }} 条</small>
+              </div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-icon sage"><el-icon><DataAnalysis /></el-icon></div>
+              <div>
+                <span>数据库总容量</span>
+                <strong>{{ formatBytes(opsHealth.database?.dbSizeBytes || 0) }}</strong>
+                <small>MySQL · 核心表 Top {{ (opsHealth.database?.tableStats || []).length }}</small>
+              </div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-icon lilac"><el-icon><Connection /></el-icon></div>
+              <div>
+                <span>数据库连接占用</span>
+                <strong>{{ opsHealth.database?.connectionUsagePct ?? 0 }}<em>%</em></strong>
+                <small>{{ opsHealth.database?.connectedThreads || 0 }} / {{ opsHealth.database?.maxConnections || 0 }} · TLS: {{ tlsLabel(opsHealth.tls) }}</small>
+              </div>
+            </article>
+          </section>
+
+          <div class="monitor-layout two">
+            <section class="panel">
+              <div class="panel-heading"><div><h2>慢链路 / 异常问答 Top 10</h2></div><el-button size="small" plain @click="loadOpsHealth">刷新</el-button></div>
+              <el-table :data="opsHealth.sla?.slowTraces || []" size="small" empty-text="近周期无问答链路记录" @row-click="openTrace">
+                <el-table-column prop="userName" label="提问人" width="90" show-overflow-tooltip />
+                <el-table-column prop="question" label="问题" min-width="180" show-overflow-tooltip />
+                <el-table-column label="耗时" width="88" align="right"><template #default="{ row }">{{ row.durationMs }} ms</template></el-table-column>
+                <el-table-column label="状态" width="76" align="center"><template #default="{ row }"><span class="trace-status" :class="row.status">{{ row.status === 'success' ? '成功' : '失败' }}</span></template></el-table-column>
+              </el-table>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><h2>核心业务表分布</h2></div></div>
+              <el-table :data="opsHealth.database?.tableStats || []" size="small" empty-text="暂无表统计信息">
+                <el-table-column prop="label" label="业务表" min-width="140" />
+                <el-table-column prop="tableName" label="物理表名" min-width="150" show-overflow-tooltip />
+                <el-table-column prop="rowCount" label="估算行数" width="95" align="right" />
+                <el-table-column label="占用空间" width="95" align="right"><template #default="{ row }">{{ formatBytes(row.totalBytes) }}</template></el-table-column>
+              </el-table>
+            </section>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </div>
 
@@ -303,6 +366,37 @@
         <el-button type="primary" :loading="savingSuite" @click="saveSuite">保存题库</el-button>
       </template>
     </el-dialog>
+
+    <!-- 定时质量回归策略弹窗 -->
+    <el-dialog v-model="scheduleVisible" :title="`定时回归策略：${currentSuite?.name || ''}`" width="460px">
+      <el-form label-position="top">
+        <el-form-item label="自动回归开关">
+          <el-switch v-model="scheduleForm.enabled" active-text="启用" inactive-text="停用" />
+        </el-form-item>
+        <el-form-item label="评测模式">
+          <el-radio-group v-model="scheduleForm.mode">
+            <el-radio-button label="lexical">离线词法回归（零费用）</el-radio-button>
+            <el-radio-button label="hybrid">真实混合检索</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+          <el-form-item label="间隔(小时)"><el-input-number v-model="scheduleForm.intervalHours" :min="1" :max="720" style="width:100%" /></el-form-item>
+          <el-form-item label="最低通过率(%)"><el-input-number v-model="scheduleForm.minPassRate" :min="0" :max="100" style="width:100%" /></el-form-item>
+          <el-form-item label="最大回退(%)"><el-input-number v-model="scheduleForm.maxDropDelta" :min="0" :max="100" style="width:100%" /></el-form-item>
+        </div>
+        <el-form-item label="退化写入企微告警">
+          <el-switch v-model="scheduleForm.notifyOnRegression" />
+        </el-form-item>
+        <div v-if="currentSchedule?.lastSummary" style="font-size:12px;color:#526a7e;padding:8px 10px;border-radius:8px;background:#f5fbfd;">
+          上次结果：{{ currentSchedule.lastSummary }}
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="scheduleVisible = false">关闭</el-button>
+        <el-button plain :loading="triggeringSchedule" @click="triggerScheduleNow">立即执行回归</el-button>
+        <el-button type="primary" :loading="savingSchedule" @click="saveSchedule">保存策略</el-button>
+      </template>
+    </el-dialog>
   </AppShell>
 </template>
 
@@ -343,6 +437,28 @@ const suiteVisible = ref(false)
 const savingSuite = ref(false)
 const suiteForm = ref({ id: '', name: '', description: '', cases: [] })
 
+const evalSchedules = ref([])
+const scheduleVisible = ref(false)
+const savingSchedule = ref(false)
+const triggeringSchedule = ref(false)
+const scheduleForm = ref({ enabled: false, mode: 'lexical', intervalHours: 168, minPassRate: 80, maxDropDelta: 3, notifyOnRegression: true })
+const currentSchedule = computed(() => evalSchedules.value.find(s => s.suiteId === selectedSuiteId.value) || null)
+
+const opsHealth = ref({ sla: { slowTraces: [] }, database: { tableStats: [] }, tls: { status: 'unconfigured' } })
+const formatBytes = b => {
+  const n = Number(b || 0)
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / 1024 / 1024).toFixed(2)} MB`
+}
+const tlsLabel = tls => {
+  if (!tls || tls.status === 'unconfigured') return '未配置'
+  if (tls.status === 'ok') return `剩余 ${tls.daysLeft} 天`
+  if (tls.status === 'warning') return `即将过期(${tls.daysLeft}天)`
+  if (tls.status === 'critical') return `紧急(${tls.daysLeft}天)`
+  return '检测失败'
+}
+
 const totals = computed(() => summary.value.totals || {})
 const successRate = computed(() => { const t = Number(totals.value.traces || 0); return t ? Math.round(Number(totals.value.success || 0) * 100 / t) : 0 })
 const maxDay = computed(() => Math.max(1, ...(summary.value.trend || []).map(item => Number(item.success || 0) + Number(item.failed || 0))))
@@ -362,11 +478,22 @@ const loadRoi = async () => {
   roi.value = res.data || { deptUsage: [], topBlindspots: [] }
 }
 const loadEvalData = async () => {
-  const [suitesRes, runsRes] = await Promise.all([monitorApi.evalSuites(), monitorApi.evalRuns({ limit: 30 })])
+  const [suitesRes, runsRes, schRes] = await Promise.all([
+    monitorApi.evalSuites(),
+    monitorApi.evalRuns({ limit: 30 }),
+    monitorApi.evalSchedules().catch(() => ({ data: [] }))
+  ])
   evalSuites.value = suitesRes.data || []
   evalRuns.value = runsRes.data || []
+  evalSchedules.value = schRes.data || []
   if (!selectedSuiteId.value && evalSuites.value.length) selectedSuiteId.value = evalSuites.value[0].id
   if (!activeRun.value && evalRuns.value.length) activeRun.value = evalRuns.value[0]
+}
+const loadOpsHealth = async () => {
+  try {
+    const res = await monitorApi.opsHealth({ days: days.value })
+    opsHealth.value = res.data || { sla: { slowTraces: [] }, database: { tableStats: [] }, tls: { status: 'unconfigured' } }
+  } catch (_) { /* handled */ }
 }
 const loadTraces = async () => { try { traces.value = (await monitorApi.traces(traceLimit.value)).data || [] } catch (_) { /* handled */ } }
 const loadAll = async () => {
@@ -384,6 +511,40 @@ const onTabChange = tab => {
   if (tab === 'roi') loadRoi()
   if (tab === 'eval') loadEvalData()
   if (tab === 'monitor') loadTraceData()
+  if (tab === 'opsHealth') loadOpsHealth()
+}
+const openScheduleDialog = () => {
+  const s = currentSchedule.value
+  scheduleForm.value = {
+    enabled: Boolean(s?.enabled),
+    mode: s?.mode || 'lexical',
+    intervalHours: Number(s?.intervalHours || 168),
+    minPassRate: Number(s?.minPassRate ?? 80),
+    maxDropDelta: Number(s?.maxDropDelta ?? 3),
+    notifyOnRegression: s?.notifyOnRegression !== false
+  }
+  scheduleVisible.value = true
+}
+const saveSchedule = async () => {
+  if (!selectedSuiteId.value) return
+  savingSchedule.value = true
+  try {
+    await monitorApi.saveEvalSchedule(selectedSuiteId.value, scheduleForm.value)
+    ElMessage.success('定时回归策略已保存')
+    scheduleVisible.value = false
+    await loadEvalData()
+  } finally { savingSchedule.value = false }
+}
+const triggerScheduleNow = async () => {
+  if (!selectedSuiteId.value) return
+  triggeringSchedule.value = true
+  try {
+    const res = await monitorApi.triggerEvalSchedule(selectedSuiteId.value)
+    const d = res.data || {}
+    if (d.status === 'regressed') ElMessage.warning(`检测到回归退化：${d.summary}`)
+    else ElMessage.success(`回归完成：${d.summary}`)
+    await loadEvalData()
+  } finally { triggeringSchedule.value = false }
 }
 const openTrace = async row => {
   try {

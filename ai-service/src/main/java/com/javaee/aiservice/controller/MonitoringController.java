@@ -2,6 +2,8 @@ package com.javaee.aiservice.controller;
 
 import com.javaee.aiservice.security.RequestUserContext;
 import com.javaee.aiservice.service.EvalCenterService;
+import com.javaee.aiservice.service.EvalSchedulerService;
+import com.javaee.aiservice.service.OpsHealthService;
 import com.javaee.aiservice.service.RoiDashboardService;
 import com.javaee.common.model.Result;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,12 @@ public class MonitoringController {
 
     @Autowired
     private EvalCenterService evalService;
+
+    @Autowired
+    private EvalSchedulerService evalScheduler;
+
+    @Autowired
+    private OpsHealthService opsHealth;
 
     public MonitoringController(JdbcTemplate jdbc, RequestUserContext users) {
         this.jdbc = jdbc;
@@ -170,6 +178,32 @@ public class MonitoringController {
                                                       @RequestParam(defaultValue = "20") int limit) {
         requireAdmin();
         return Result.success(evalService.listRuns(suiteId, limit));
+    }
+
+    @GetMapping("/eval/schedules")
+    public Result<List<Map<String, Object>>> evalSchedules() {
+        requireAdmin();
+        return Result.success(evalScheduler.listSchedules());
+    }
+
+    @PutMapping("/eval/schedules/{suiteId}")
+    public Result<Map<String, Object>> saveEvalSchedule(@PathVariable String suiteId,
+                                                        @RequestBody Map<String, Object> body) {
+        requireAdmin();
+        return Result.success(evalScheduler.saveSchedule(suiteId, body, currentAdminId()));
+    }
+
+    @PostMapping("/eval/schedules/{suiteId}/trigger")
+    public Result<Map<String, Object>> triggerEvalSchedule(@PathVariable String suiteId) {
+        requireAdmin();
+        return Result.success(evalScheduler.triggerNow(suiteId, currentAdminId()));
+    }
+
+    @GetMapping("/ops-health")
+    public Result<Map<String, Object>> opsHealth(@RequestParam(defaultValue = "7") int days,
+                                                 @RequestParam(required = false, defaultValue = "") String tlsTarget) {
+        requireAdmin();
+        return Result.success(opsHealth.getOpsHealth(days, tlsTarget));
     }
 
     private Long currentAdminId() {

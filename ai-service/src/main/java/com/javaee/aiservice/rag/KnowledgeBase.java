@@ -533,9 +533,10 @@ public class KnowledgeBase {
         List<Map<String, Object>> merged;
         if (localVectorResults.isEmpty()) {
             merged = hydrateResults(bm25Results);
-            if (merged.size() > topK) merged = new ArrayList<>(merged.subList(0, topK));
+            merged = BuiltinSignalReranker.rerank(query, merged, topK);
         } else {
-            merged = RrfFusion.fuse(hydrateResults(localVectorResults), hydrateResults(bm25Results), topK);
+            merged = RrfFusion.fuse(hydrateResults(localVectorResults), hydrateResults(bm25Results), Math.max(topK * 2, 10));
+            merged = BuiltinSignalReranker.rerank(query, merged, topK);
         }
         List<Map<String, Object>> expanded = bridgeContext(merged);
         for (Map<String, Object> item : expanded) {

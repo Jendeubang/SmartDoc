@@ -107,6 +107,12 @@ export const pageAclApi = {
   savePolicy: body => request.put('/governance/page-acl/policy', body)
 }
 
+export const glossaryApi = {
+  list: () => request.get('/ai/glossary'),
+  save: body => request.post('/ai/glossary', body),
+  remove: id => request.delete(`/ai/glossary/${encodeURIComponent(id)}`)
+}
+
 export const auditApi = {
   logs: params => request.get('/audit/logs', { params })
 }
@@ -121,7 +127,11 @@ export const monitorApi = {
   saveEvalSuite: body => request.post('/ai/monitor/eval/suites', body),
   deleteEvalSuite: id => request.delete(`/ai/monitor/eval/suites/${encodeURIComponent(id)}`),
   runEvalSuite: (id, body) => request.post(`/ai/monitor/eval/suites/${encodeURIComponent(id)}/run`, body, { timeout: 120000 }),
-  evalRuns: (params = {}) => request.get('/ai/monitor/eval/runs', { params })
+  evalRuns: (params = {}) => request.get('/ai/monitor/eval/runs', { params }),
+  evalSchedules: () => request.get('/ai/monitor/eval/schedules'),
+  saveEvalSchedule: (suiteId, body) => request.put(`/ai/monitor/eval/schedules/${encodeURIComponent(suiteId)}`, body),
+  triggerEvalSchedule: suiteId => request.post(`/ai/monitor/eval/schedules/${encodeURIComponent(suiteId)}/trigger`, {}, { timeout: 120000 }),
+  opsHealth: (params = {}) => request.get('/ai/monitor/ops-health', { params })
 }
 
 export const hybridApi = {

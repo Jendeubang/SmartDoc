@@ -3,7 +3,19 @@ import App from './App.vue'
 import router from './router'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+import {
+  Aim, ArrowDown, ArrowLeft, ArrowRight, Bell, Bottom, Briefcase, Brush,
+  ChatDotRound, ChatDotSquare, ChatLineRound, ChatLineSquare, Check, CircleCheck,
+  CircleClose, Clock, Close, Coin, Collection, CollectionTag, Connection,
+  CopyDocument, Cpu, DataAnalysis, DataLine, Delete, Document, DocumentAdd,
+  DocumentChecked, DocumentCopy, Download, EditPen, Expand, Files, Fold, Folder,
+  FolderAdd, FolderChecked, FolderOpened, Grid, InfoFilled, Key, Link, Loading,
+  Lock, MagicStick, Microphone, Minus, Monitor, MoreFilled, OfficeBuilding,
+  Operation, Picture, Plus, Position, QuestionFilled, Refresh, RefreshRight,
+  Right, Search, Setting, Share, Stamp, SuccessFilled, SwitchButton, Tickets,
+  Timer, Top, Trophy, Upload, UploadFilled, User, UserFilled, VideoPlay,
+  Warning, WarningFilled
+} from '@element-plus/icons-vue'
 import './style.css'
 import './styles/smartdoc-design-system.css'
 import './styles/morandi-theme.css'
@@ -24,10 +36,24 @@ window.addEventListener('vite:preloadError', (event) => {
   }
 })
 
+const usedIcons = {
+  Aim, ArrowDown, ArrowLeft, ArrowRight, Bell, Bottom, Briefcase, Brush,
+  ChatDotRound, ChatDotSquare, ChatLineRound, ChatLineSquare, Check, CircleCheck,
+  CircleClose, Clock, Close, Coin, Collection, CollectionTag, Connection,
+  CopyDocument, Cpu, DataAnalysis, DataLine, Delete, Document, DocumentAdd,
+  DocumentChecked, DocumentCopy, Download, EditPen, Expand, Files, Fold, Folder,
+  FolderAdd, FolderChecked, FolderOpened, Grid, InfoFilled, Key, Link, Loading,
+  Lock, MagicStick, Microphone, Minus, Monitor, MoreFilled, OfficeBuilding,
+  Operation, Picture, Plus, Position, QuestionFilled, Refresh, RefreshRight,
+  Right, Search, Setting, Share, Stamp, SuccessFilled, SwitchButton, Tickets,
+  Timer, Top, Trophy, Upload, UploadFilled, User, UserFilled, VideoPlay,
+  Warning, WarningFilled
+}
+
 const app = createApp(App)
 
-// Register Element Plus icons used by dynamically rendered navigation and tool cards.
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+// Register only icons referenced by the application so Vite tree-shakes the remaining ~217 icons.
+for (const [key, component] of Object.entries(usedIcons)) {
   app.component(key, component)
 }
 

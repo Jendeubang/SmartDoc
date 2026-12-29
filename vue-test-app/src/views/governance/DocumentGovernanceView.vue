@@ -174,6 +174,45 @@
             </el-table>
           </section>
         </el-tab-pane>
+
+        <!-- Tab 4: 企业同义词与术语词典（热更新查询扩展） -->
+        <el-tab-pane label="术语词典" name="glossary">
+          <section class="gov-panel">
+            <div class="filters">
+              <el-input v-model="glossaryKeyword" clearable placeholder="搜索标准术语、同义词或分类" style="width:260px">
+                <template #prefix><el-icon><Search /></el-icon></template>
+              </el-input>
+              <el-tag size="small" type="info">自定义 {{ glossaryMeta.customCount }}</el-tag>
+              <el-tag size="small" type="info" effect="plain">系统内置 {{ glossaryMeta.builtinCount }}</el-tag>
+              <div class="filters-right">
+                <el-button plain @click="loadGlossary">刷新</el-button>
+                <el-button v-if="isAdminUser" type="primary" @click="openGlossaryDialog(null)">+ 新增词条</el-button>
+              </div>
+            </div>
+            <el-table v-loading="loadingGlossary" :data="filteredGlossary" row-key="id" size="small" empty-text="暂无匹配词条">
+              <el-table-column prop="canonical" label="标准术语" min-width="180" />
+              <el-table-column label="同义词 / 简称" min-width="320">
+                <template #default="{ row }">
+                  <el-tag v-for="a in (row.aliases || [])" :key="a" size="small" effect="plain" style="margin:2px 6px 2px 0">{{ a }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="来源 / 分类" width="130">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.builtin ? 'info' : 'primary'">{{ row.builtin ? '系统内置' : (row.category || '自定义') }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="130" fixed="right">
+                <template #default="{ row }">
+                  <template v-if="!row.builtin && isAdminUser">
+                    <el-button link type="primary" size="small" @click="openGlossaryDialog(row)">编辑</el-button>
+                    <el-button link type="danger" size="small" @click="removeGlossary(row)">删除</el-button>
+                  </template>
+                  <span v-else style="color:#8299ab;font-size:12px;">只读</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </section>
+        </el-tab-pane>
       </el-tabs>
     </div>
 
@@ -284,6 +323,24 @@
         <el-button type="primary" :loading="batchSaving" @click="saveFolderOwner">立即批量指派</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="glossaryVisible" :title="glossaryForm.id ? '编辑术语词条' : '新增术语词条'" width="460px">
+      <el-form label-position="top">
+        <el-form-item label="标准术语" required>
+          <el-input v-model="glossaryForm.canonical" maxlength="128" placeholder="例如：CRM客户管理系统" />
+        </el-form-item>
+        <el-form-item label="同义词 / 简称（逗号分隔）" required>
+          <el-input v-model="glossaryForm.aliasesText" type="textarea" :rows="3" placeholder="例如：小客, 客户系统, CRM" />
+        </el-form-item>
+        <el-form-item label="分类（可选）">
+          <el-input v-model="glossaryForm.category" maxlength="64" placeholder="例如：内部系统 / 财务制度 / 产线术语" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="glossaryVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingGlossary" @click="saveGlossary">保存</el-button>
+      </template>
+    </el-dialog>
   </AppShell>
 </template>
 
@@ -292,7 +349,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppShell from '../../components/layout/AppShell.vue'
-import { governanceApi, kbApi, kbFolderApi, pageAclApi } from '../../api/knowledge'
+import { glossaryApi, governanceApi, kbApi, kbFolderApi, pageAclApi } from '../../api/knowledge'
 import { docApi } from '../../api/document'
 import { isAdmin } from '../../utils/jwt'
 
@@ -342,6 +399,20 @@ const pendingApprovalCount = computed(() => folderApprovals.value.filter(r => r.
 const loadingAcl = ref(false)
 const savingAcl = ref(false)
 const aclPolicy = ref({ pages: [], roles: [], globalDisabled: [], rolePages: {} })
+
+const loadingGlossary = ref(false)
+const savingGlossary = ref(false)
+const glossaryVisible = ref(false)
+const glossaryKeyword = ref('')
+const glossaryItems = ref([])
+const glossaryMeta = ref({ customCount: 0, builtinCount: 0 })
+const glossaryForm = ref({ id: '', canonical: '', aliasesText: '', category: '' })
+const filteredGlossary = computed(() => {
+  const kw = glossaryKeyword.value.trim().toLowerCase()
+  if (!kw) return glossaryItems.value
+  return glossaryItems.value.filter(item =>
+    `${item.canonical || ''} ${(item.aliases || []).join(' ')} ${item.category || ''}`.toLowerCase().includes(kw))
+})
 
 const states = [
   { value: 'draft', label: '草稿' }, { value: 'in_review', label: '待审核' }, { value: 'published', label: '已发布' },
@@ -433,9 +504,51 @@ const loadPageAcl = async () => {
     aclPolicy.value = res.data || { pages: [], roles: [], globalDisabled: [], rolePages: {} }
   } finally { loadingAcl.value = false }
 }
+const loadGlossary = async () => {
+  loadingGlossary.value = true
+  try {
+    const res = await glossaryApi.list()
+    const d = res.data || {}
+    glossaryItems.value = d.items || []
+    glossaryMeta.value = { customCount: d.customCount || 0, builtinCount: d.builtinCount || 0 }
+  } catch (_) { glossaryItems.value = [] } finally { loadingGlossary.value = false }
+}
+const openGlossaryDialog = row => {
+  glossaryForm.value = row
+    ? { id: row.id, canonical: row.canonical || '', aliasesText: (row.aliases || []).join(', '), category: row.category || '' }
+    : { id: '', canonical: '', aliasesText: '', category: '' }
+  glossaryVisible.value = true
+}
+const saveGlossary = async () => {
+  if (!glossaryForm.value.canonical.trim() || !glossaryForm.value.aliasesText.trim()) {
+    ElMessage.warning('请填写标准术语与同义词')
+    return
+  }
+  savingGlossary.value = true
+  try {
+    await glossaryApi.save({
+      id: glossaryForm.value.id || undefined,
+      canonical: glossaryForm.value.canonical.trim(),
+      aliases: glossaryForm.value.aliasesText,
+      category: glossaryForm.value.category.trim()
+    })
+    ElMessage.success('术语词条已保存并立即生效')
+    glossaryVisible.value = false
+    await loadGlossary()
+  } finally { savingGlossary.value = false }
+}
+const removeGlossary = async row => {
+  try {
+    await ElMessageBox.confirm(`确认删除自定义术语「${row.canonical}」？`, '删除确认', { type: 'warning' })
+    await glossaryApi.remove(row.id)
+    ElMessage.success('已删除词条')
+    await loadGlossary()
+  } catch (_) { /* cancelled */ }
+}
 const onTabChange = tab => {
   if (tab === 'folderApprovals') loadFolderApprovals()
   if (tab === 'pageAcl') loadPageAcl()
+  if (tab === 'glossary') loadGlossary()
 }
 
 onMounted(loadAll)

@@ -131,9 +131,7 @@ public class Reranker {
 
             switch (effectiveStrategy) {
                 case BM25_FUSION:
-                    rerankScore = computeBM25(query, content);
-                    finalScore = fuseScores(originalScore, rerankScore, 0.6f, 0.4f);
-                    break;
+                    return BuiltinSignalReranker.rerank(query, candidates, topK);
                 case CROSS_ENCODER:
                     rerankScore = crossEncoderScores.scores.get(i);
                     finalScore = rerankScore;
@@ -188,6 +186,9 @@ public class Reranker {
             finalResult.put("originalScore", originalScore);
             finalResult.put("finalScore", originalScore);
             finalResult.put("rerankProvider", provider);
+            if (!finalResult.containsKey("vectorScore")) {
+                finalResult.put("vectorScore", BuiltinSignalReranker.extractVectorScore(candidate));
+            }
             results.add(finalResult);
         }
         log.info("外部重排不可用，保留召回顺序: provider={}, returned={}", provider, results.size());

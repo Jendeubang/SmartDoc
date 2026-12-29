@@ -109,12 +109,19 @@ public class OpenApiGatewayController {
                     ? rag.localHybridSearch(query, topK, kbId)
                     : rag.hybridSearchWithRerank(query, topK, kbId, Reranker.RerankStrategy.HYBRID,
                             DocumentSegmenter.StrategyType.CHAPTER);
+            List<Map<String, Object>> enrichedHits = hits.stream().map(h -> {
+                Map<String, Object> copy = new LinkedHashMap<>(h);
+                double vectorScore = com.javaee.aiservice.rag.BuiltinSignalReranker.extractVectorScore(h);
+                copy.put("vectorScore", Math.round(vectorScore * 10000.0) / 10000.0);
+                copy.putIfAbsent("rrfAnchored", false);
+                return copy;
+            }).toList();
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("knowledgeBaseId", kbId);
             out.put("actingUserId", acting.userId());
             out.put("provider", localOnly ? "local" : "cloud");
             out.put("sensitivityLevel", sensitivity);
-            out.put("hits", hits);
+            out.put("hits", enrichedHits);
             return out;
         }));
     }

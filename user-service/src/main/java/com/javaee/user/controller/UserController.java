@@ -8,12 +8,17 @@ import com.javaee.user.entity.User;
 import com.javaee.user.service.UserService;
 import com.javaee.user.vo.*;
 import com.javaee.user.wecom.WeComSyncService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.BeanUtils;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +26,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
+    public static final String REFRESH_COOKIE_NAME = "smartdoc_refresh_token";
+    private static final Duration REFRESH_COOKIE_MAX_AGE = Duration.ofDays(7);
+
     private final UserService users;
 
     @Autowired(required = false)
@@ -34,7 +42,15 @@ public class UserController {
     }
 
     @PostMapping("/login")
-    public Result<LoginVO> login(@RequestBody LoginDTO dto) { return Result.success(users.login(dto)); }
+    public Result<LoginVO> login(@RequestBody LoginDTO dto,
+                                 HttpServletRequest request,
+                                 HttpServletResponse response) {
+        LoginVO vo = users.login(dto);
+        if (vo != null && vo.getRefreshToken() != null && !vo.getRefreshToken().isBlank()) {
+            writeRefreshCookie(request, response, vo.getRefreshToken());
+        }
+        return Result.success(vo);
+    }
 
     @PostMapping("/register")
     public Result<UserVO> register(@RequestBody RegisterDTO dto) { return Result.success(users.register(dto)); }
@@ -67,16 +83,67 @@ public class UserController {
     }
 
     @PostMapping("/refresh")
-    public Result<RefreshTokenVO> refresh(@RequestBody RefreshTokenDTO dto) {
-        return Result.success(users.refreshToken(dto.getRefreshToken()));
+    public Result<RefreshTokenVO> refresh(
+            @CookieValue(value = REFRESH_COOKIE_NAME, required = false) String cookieRefreshToken,
+            @RequestBody(required = false) RefreshTokenDTO dto,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String effectiveToken = dto != null && dto.getRefreshToken() != null && !dto.getRefreshToken().isBlank()
+                ? dto.getRefreshToken()
+                : cookieRefreshToken;
+        if (effectiveToken == null || effectiveToken.isBlank()) {
+            throw new BusinessException("缺少刷新令牌，请重新登录");
+        }
+        RefreshTokenVO refreshed = users.refreshToken(effectiveToken);
+        if (refreshed != null && refreshed.getRefreshToken() != null && !refreshed.getRefreshToken().isBlank()) {
+            writeRefreshCookie(request, response, refreshed.getRefreshToken());
+        }
+        return Result.success(refreshed);
     }
 
     @PostMapping("/logout")
-    public Result<Void> logout(@RequestHeader(value = "Authorization", required = false) String authorization,
-                               @RequestBody(required = false) RefreshTokenDTO dto) {
+    public Result<Void> logout(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @CookieValue(value = REFRESH_COOKIE_NAME, required = false) String cookieRefreshToken,
+            @RequestBody(required = false) RefreshTokenDTO dto,
+            HttpServletRequest request,
+            HttpServletResponse response) {
         String access = authorization != null && authorization.startsWith("Bearer ") ? authorization.substring(7) : null;
-        users.logout(access, dto == null ? null : dto.getRefreshToken());
+        String effectiveRefresh = dto != null && dto.getRefreshToken() != null && !dto.getRefreshToken().isBlank()
+                ? dto.getRefreshToken()
+                : cookieRefreshToken;
+        users.logout(access, effectiveRefresh);
+        clearRefreshCookie(request, response);
         return Result.success();
+    }
+
+    public static void writeRefreshCookie(HttpServletRequest request, HttpServletResponse response, String token) {
+        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, token)
+                .httpOnly(true)
+                .secure(isSecureRequest(request))
+                .sameSite("Lax")
+                .path("/api/users")
+                .maxAge(REFRESH_COOKIE_MAX_AGE)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    public static void clearRefreshCookie(HttpServletRequest request, HttpServletResponse response) {
+        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
+                .httpOnly(true)
+                .secure(isSecureRequest(request))
+                .sameSite("Lax")
+                .path("/api/users")
+                .maxAge(0)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private static boolean isSecureRequest(HttpServletRequest request) {
+        if (request == null) return false;
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        if (forwardedProto != null && forwardedProto.toLowerCase().startsWith("https")) return true;
+        return request.isSecure();
     }
 
     @PostMapping("/{id}/force-logout")

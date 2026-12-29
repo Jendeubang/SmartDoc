@@ -34,7 +34,8 @@ onMounted(async () => {
     const data = res.data || {}
     if (!data.accessToken) throw new Error('登录失败：未返回访问令牌')
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.accessToken)
-    if (data.refreshToken) localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, data.refreshToken)
+    // Refresh token is stored in an HttpOnly SameSite=Lax cookie by the backend.
+    localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
     if (data.user?.id) localStorage.setItem('userId', String(data.user.id))
     localStorage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(data.user || {}))
     if (data.user?.username) localStorage.setItem('userName', data.user.username)

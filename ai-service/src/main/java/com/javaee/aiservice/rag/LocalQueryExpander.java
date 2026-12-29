@@ -68,9 +68,25 @@ public class LocalQueryExpander {
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
+    @Autowired(required = false)
+    private GlossaryStoreService glossaryStore;
+
     @Autowired
     public LocalQueryExpander(@Autowired(required = false) HybridRoutingService routing) {
         this.routing = routing;
+    }
+
+    static Map<String, List<String>> builtinSynonyms() {
+        return ENTERPRISE_SYNONYMS;
+    }
+
+    public void clearCache() {
+        cache.clear();
+    }
+
+    void setGlossaryStore(GlossaryStoreService glossaryStore) {
+        this.glossaryStore = glossaryStore;
+        clearCache();
     }
 
     public ExpansionResult expand(String rawQuery, boolean allowLocalLlm) {
@@ -79,8 +95,11 @@ public class LocalQueryExpander {
         }
         String query = rawQuery.trim();
         String cacheKey = (allowLocalLlm ? "llm:" : "dict:") + query.toLowerCase(Locale.ROOT);
+        long glossaryVer = glossaryStore == null ? 0L : glossaryStore.currentVersion();
         CacheEntry cached = cache.get(cacheKey);
-        if (cached != null && (System.currentTimeMillis() - cached.createdAt) < CACHE_TTL_MS) {
+        if (cached != null
+                && cached.glossaryVersion == glossaryVer
+                && (System.currentTimeMillis() - cached.createdAt) < CACHE_TTL_MS) {
             return cached.result;
         }
 
@@ -91,8 +110,20 @@ public class LocalQueryExpander {
                 keywords.addAll(entry.getValue());
             }
         }
-
         String mode = keywords.isEmpty() ? "none" : "dictionary";
+        if (glossaryStore != null) {
+            Map<String, List<String>> custom = glossaryStore.getCustomSynonyms();
+            boolean customMatched = false;
+            for (Map.Entry<String, List<String>> entry : custom.entrySet()) {
+                if (lower.contains(entry.getKey())) {
+                    keywords.addAll(entry.getValue());
+                    customMatched = true;
+                }
+            }
+            if (customMatched) {
+                mode = "glossary";
+            }
+        }
         // Keep query expansion <1ms via dictionary to avoid burning 3-5s on an extra blocking LLM roundtrip before retrieval.
 
         List<String> keywordList = keywords.stream().limit(8).toList();
@@ -104,7 +135,7 @@ public class LocalQueryExpander {
         if (cache.size() >= MAX_CACHE_ENTRIES) {
             cache.clear();
         }
-        cache.put(cacheKey, new CacheEntry(result, System.currentTimeMillis()));
+        cache.put(cacheKey, new CacheEntry(result, System.currentTimeMillis(), glossaryVer));
         return result;
     }
 
@@ -163,5 +194,5 @@ public class LocalQueryExpander {
     }
 
     public record ExpansionResult(String expandedQuery, List<String> keywords, String mode) {}
-    private record CacheEntry(ExpansionResult result, long createdAt) {}
+    private record CacheEntry(ExpansionResult result, long createdAt, long glossaryVersion) {}
 }

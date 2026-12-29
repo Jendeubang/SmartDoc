@@ -2,6 +2,9 @@ package com.javaee.user.wecom;
 
 import com.javaee.common.exception.BusinessException;
 import com.javaee.common.model.Result;
+import com.javaee.user.controller.UserController;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -34,8 +37,15 @@ public class WeComController {
     }
 
     @GetMapping("/oauth/callback")
-    public Result<Map<String, Object>> oauthCallback(@RequestParam String code, @RequestParam String state) {
-        return Result.success(oauthService.handleCallback(code, state));
+    public Result<Map<String, Object>> oauthCallback(@RequestParam String code,
+                                                     @RequestParam String state,
+                                                     HttpServletRequest request,
+                                                     HttpServletResponse response) {
+        Map<String, Object> data = oauthService.handleCallback(code, state);
+        if (data != null && data.get("refreshToken") instanceof String rt && !rt.isBlank()) {
+            UserController.writeRefreshCookie(request, response, rt);
+        }
+        return Result.success(data);
     }
 
     @GetMapping("/config")

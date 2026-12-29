@@ -2,9 +2,14 @@ package com.javaee.documentservice.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.javaee.common.exception.BusinessException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.*;
 
 /**
@@ -15,6 +20,10 @@ import java.util.*;
 @Service
 public class PageAclService {
     private static final String POLICY_ID = "default";
+    public static final String REDIS_POLICY_KEY = "smartdoc:page_acl:policy";
+    public static final String REDIS_VERSION_KEY = "smartdoc:page_acl:version";
+    public static final String REDIS_USER_PREFIX = "smartdoc:page_acl:user:";
+    private static final Duration USER_CACHE_TTL = Duration.ofSeconds(60);
     private static final Set<String> CORE_PAGES = Set.of("workbench", "knowledge", "governance");
 
     public static final List<Map<String, Object>> PAGES = List.of(
@@ -54,8 +63,16 @@ public class PageAclService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    @Autowired(required = false)
+    private StringRedisTemplate redis;
+
     public PageAclService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void syncPolicyToRedisOnStartup() {
+        pushPolicyToRedis(getPolicy());
     }
 
     public Map<String, Object> getPolicy() {
@@ -111,7 +128,9 @@ public class PageAclService {
         } catch (Exception e) {
             throw new BusinessException("保存页面权限策略失败: " + e.getMessage());
         }
-        return getPolicy();
+        Map<String, Object> saved = getPolicy();
+        bumpVersionAndPushPolicy(saved);
+        return saved;
     }
 
     @SuppressWarnings("unchecked")
@@ -142,7 +161,38 @@ public class PageAclService {
         out.put("isAdmin", admin);
         out.put("allowedPages", allowed);
         out.put("globalDisabled", globalDisabled);
+        cacheUserAllowedPages(userId, allowed);
         return out;
+    }
+
+    private void bumpVersionAndPushPolicy(Map<String, Object> policy) {
+        if (redis == null) return;
+        try {
+            redis.opsForValue().increment(REDIS_VERSION_KEY);
+        } catch (Exception ignored) { }
+        pushPolicyToRedis(policy);
+    }
+
+    private void pushPolicyToRedis(Map<String, Object> policy) {
+        if (redis == null || policy == null) return;
+        try {
+            Map<String, Object> compact = new LinkedHashMap<>();
+            compact.put("globalDisabled", policy.getOrDefault("globalDisabled", List.of()));
+            compact.put("rolePages", policy.getOrDefault("rolePages", Map.of()));
+            redis.opsForValue().set(REDIS_POLICY_KEY, mapper.writeValueAsString(compact));
+        } catch (Exception ignored) { }
+    }
+
+    private void cacheUserAllowedPages(Long userId, List<String> allowed) {
+        if (redis == null || userId == null || allowed == null) return;
+        try {
+            String ver = redis.opsForValue().get(REDIS_VERSION_KEY);
+            if (ver == null || ver.isBlank()) ver = "0";
+            redis.opsForValue().set(
+                    REDIS_USER_PREFIX + ver + ":" + userId,
+                    mapper.writeValueAsString(allowed),
+                    USER_CACHE_TTL);
+        } catch (Exception ignored) { }
     }
 
     private String resolveEffectiveRole(Long userId) {

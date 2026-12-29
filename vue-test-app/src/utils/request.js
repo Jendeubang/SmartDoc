@@ -9,7 +9,8 @@ import { requestErrorMessage as normalizedRequestErrorMessage } from './requestE
 
 const service = axios.create({
     baseURL: '/api',
-    timeout: 300000
+    timeout: 300000,
+    withCredentials: true
 })
 
 const AI_PATH_PREFIX = '/ai/'
@@ -56,15 +57,16 @@ function clearSession() {
 }
 
 async function refreshAccessToken() {
-  const refreshToken = localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN)
-  if (!refreshToken) throw new Error('Missing refresh token')
+  const legacyRefreshToken = localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN)
   if (!refreshPromise) {
-    refreshPromise = axios.post('/api/users/refresh', { refreshToken }, { timeout: 15000 })
+    const body = legacyRefreshToken ? { refreshToken: legacyRefreshToken } : {}
+    refreshPromise = axios.post('/api/users/refresh', body, { timeout: 15000, withCredentials: true })
       .then(response => {
         const payload = response.data?.data || response.data || {}
-        if (!payload.accessToken || !payload.refreshToken) throw new Error('Invalid refresh response')
+        if (!payload.accessToken) throw new Error('Invalid refresh response')
         localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, payload.accessToken)
-        localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, payload.refreshToken)
+        // Refresh token is now managed via HttpOnly cookie; remove any legacy copy in localStorage.
+        localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
         return payload.accessToken
       })
       .finally(() => { refreshPromise = null })

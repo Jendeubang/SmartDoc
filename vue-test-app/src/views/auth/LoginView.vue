@@ -78,7 +78,8 @@ const handleLogin = async () => {
     const user = loginData.user || {}
     if (!accessToken) throw new Error('登录成功但后端未返回 accessToken')
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken)
-    if (loginData.refreshToken) localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, loginData.refreshToken)
+    // Refresh token is stored in an HttpOnly SameSite=Lax cookie by the backend.
+    localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
     if (user.id) localStorage.setItem('userId', user.id)
     localStorage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(user))
     if (user.username) localStorage.setItem('userName', user.username)
