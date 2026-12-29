@@ -35,4 +35,20 @@ class KbChatMemoryTest {
         assertThat(KbChatService.trySmallTalkReply("谢谢！")).contains("不客气");
         assertThat(KbChatService.trySmallTalkReply("报销标准是多少")).isNull();
     }
+
+    @Test
+    void treatsCitedPartialAnswersAsHitsWhileKeepingTrueRefusalsAsBlindspots() {
+        String partialCited = "批量不合格品处理结论：现有资料已明确主要流程，仅现场停机条件未查到。\n\n"
+                + "已确认流程：\n"
+                + "1. 立即停机并上报 [6]。\n"
+                + "2. 标识与隔离：贴红色标签移入不合格品区 [2]。\n"
+                + "3. MRB评审：由质量、生产、工程、采购组成MRB [2]。\n"
+                + "4. 记录保存不少于3年 [4]。";
+
+        assertThat(KbChatService.isNoHitAnswer(partialCited)).isFalse();
+        assertThat(KbChatService.isNoHitAnswer("目前公司资料中暂未查到关于出差住宿报销上限的相关信息。")).isTrue();
+        assertThat(KbChatService.isNoHitAnswer("暂未查到相关资料。")).isTrue();
+        assertThat(KbChatService.isNoHitAnswer("   ")).isTrue();
+        assertThat(KbChatService.isNoHitAnswer(null)).isTrue();
+    }
 }

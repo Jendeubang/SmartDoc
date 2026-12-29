@@ -220,8 +220,15 @@ public class QaFeedbackService implements WeComBotService.WeComFeedbackHook {
             row.put("id", rs.getString("id"));
             row.put("traceId", rs.getString("trace_id"));
             row.put("conversationId", rs.getString("conversation_id"));
-            row.put("knowledgeBaseId", rs.getString("knowledge_base_id"));
-            row.put("kbName", rs.getString("kb_name"));
+            String kbIdVal = rs.getString("knowledge_base_id");
+            String kbName = rs.getString("kb_name");
+            if ("__ALL__".equals(kbIdVal)) {
+                kbName = "联合全部知识库";
+            } else if ((kbName == null || kbName.isBlank()) && "default".equals(kbIdVal)) {
+                kbName = "历史默认知识库";
+            }
+            row.put("knowledgeBaseId", kbIdVal);
+            row.put("kbName", kbName);
             row.put("userId", rs.getObject("user_id"));
             row.put("reporterName", rs.getString("reporter_name"));
             row.put("channel", rs.getString("channel"));

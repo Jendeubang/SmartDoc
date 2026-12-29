@@ -49,6 +49,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Deterministic enterprise knowledge-base Q&A service with:
@@ -64,6 +65,7 @@ public class KbChatService {
     private static final int MAX_HISTORY_ITEM_CHARS = 1000;
     private static final BigDecimal CLOUD_PROMPT_PRICE_PER_1M = new BigDecimal("2.0");
     private static final BigDecimal CLOUD_COMPLETION_PRICE_PER_1M = new BigDecimal("3.0");
+    private static final Pattern INLINE_CITATION_PATTERN = Pattern.compile("\\[\\d{1,2}\\]");
 
     private final JdbcTemplate jdbc;
     private final PermissionAwareRagService rag;
@@ -1195,9 +1197,33 @@ public class KbChatService {
         return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }
 
-    private boolean isNoHitAnswer(String answer) {
-        if (answer == null || answer.isBlank()) return true;
-        String head = answer.length() > 140 ? answer.substring(0, 140) : answer;
+    static boolean isNoHitAnswer(String answer) {
+        if (answer == null || answer.isBlank()) {
+            return true;
+        }
+        String trimmed = answer.trim();
+        boolean startsWithPureRefusal = trimmed.startsWith("目前公司资料中暂未查到")
+                || trimmed.startsWith("公司资料中暂未查到")
+                || trimmed.startsWith("暂未查到")
+                || trimmed.startsWith("未查到")
+                || trimmed.startsWith("没有查到")
+                || trimmed.startsWith("未找到相关")
+                || trimmed.startsWith("暂未收录")
+                || trimmed.startsWith("没有相关资料")
+                || trimmed.startsWith("抱歉，目前")
+                || trimmed.startsWith("抱歉，暂未");
+        if (!startsWithPureRefusal) {
+            if (INLINE_CITATION_PATTERN.matcher(trimmed).find() && trimmed.length() >= 100) {
+                return false;
+            }
+            if (trimmed.length() >= 140 && (trimmed.contains("已确认")
+                    || trimmed.contains("主要流程")
+                    || trimmed.contains("具体步骤")
+                    || trimmed.contains("未查到部分"))) {
+                return false;
+            }
+        }
+        String head = trimmed.length() > 140 ? trimmed.substring(0, 140) : trimmed;
         return head.contains("暂未查到") || head.contains("未查到") || head.contains("没有查到")
                 || head.contains("未找到相关") || head.contains("暂未收录") || head.contains("没有相关资料")
                 || head.contains("资料中未提及") || head.contains("无法确认");

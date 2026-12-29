@@ -42,7 +42,7 @@
               <el-table-column label="来源" width="98"><template #default="{ row }"><el-tag size="small" :type="row.correction?.startsWith('[系统自动登记]') ? 'warning' : (row.rating === 'up' ? 'success' : 'danger')">{{ row.correction?.startsWith('[系统自动登记]') ? '自动盲区' : (row.rating === 'up' ? '点赞' : '点踩') }}</el-tag></template></el-table-column>
               <el-table-column prop="question" label="用户提问" min-width="200" show-overflow-tooltip />
               <el-table-column prop="correction" label="纠偏说明 / 正确口径" min-width="220" show-overflow-tooltip />
-              <el-table-column label="知识库" width="130"><template #default="{ row }">{{ row.kbName || row.knowledgeBaseId }}</template></el-table-column>
+              <el-table-column label="知识库" width="150" show-overflow-tooltip><template #default="{ row }">{{ kbLabel(row) }}</template></el-table-column>
               <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="statusTag(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
               <el-table-column label="操作" width="170" fixed="right">
                 <template #default="{ row }">
@@ -106,9 +106,15 @@ const scanningExpiry = ref(false)
 const runningPatrol = ref(false)
 const promoteVisible = ref(false)
 const promoting = ref(false)
-const promoteForm = ref({ id: '', knowledgeBaseId: 'default', title: '', question: '', standardAnswer: '' })
+const promoteForm = ref({ id: '', knowledgeBaseId: '', title: '', question: '', standardAnswer: '' })
 
 const formatTime = v => v ? new Date(v).toLocaleString() : '—'
+const kbLabel = row => {
+  if (row.kbName) return row.kbName
+  if (row.knowledgeBaseId === '__ALL__') return '联合全部知识库'
+  if (row.knowledgeBaseId === 'default') return '历史默认知识库'
+  return row.knowledgeBaseId || '—'
+}
 const statusLabel = s => ({ open: '待处理', promoted: '已沉淀 FAQ', resolved: '已解决', ignored: '已忽略' }[s] || s)
 const statusTag = s => ({ open: 'warning', promoted: 'success', resolved: 'info', ignored: 'info' }[s] || 'info')
 
@@ -132,9 +138,10 @@ onMounted(loadAll)
 
 const openPromote = row => {
   const q = row.question || ''
+  const validKb = kbs.value.some(k => k.id === row.knowledgeBaseId)
   promoteForm.value = {
     id: row.id,
-    knowledgeBaseId: row.knowledgeBaseId || 'default',
+    knowledgeBaseId: validKb ? row.knowledgeBaseId : (kbs.value[0]?.id || ''),
     title: `FAQ：${q.slice(0, 36) || '常见业务问答'}`,
     question: q,
     standardAnswer: row.correction || ''
