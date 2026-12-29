@@ -57,19 +57,18 @@
                   <div class="message-main">
                     <div class="message-role">知识助手</div>
                     <div class="message-content" :class="{ 'message-content--error': message.isError }">
-                      <template v-if="message.sources?.length">
-                        <template v-for="(seg, sIdx) in renderAnswerSegments(message.content)" :key="sIdx">
-                          <button
-                            v-if="seg.type === 'citation'"
-                            type="button"
-                            class="inline-cite-btn"
-                            :title="`查看来源 [${seg.index}] 原文对照`"
-                            @click="openCitationByIndex(message, index, seg.index)"
-                          >{{ seg.raw }}</button>
-                          <span v-else>{{ seg.text }}</span>
-                        </template>
+                      <template v-for="(seg, sIdx) in renderAnswerSegments(message.content)" :key="sIdx">
+                        <button
+                          v-if="seg.type === 'citation' && message.sources?.length"
+                          type="button"
+                          class="inline-cite-btn"
+                          :title="`查看来源 [${seg.index}] 原文对照`"
+                          @click="openCitationByIndex(message, index, seg.index)"
+                        >{{ seg.raw }}</button>
+                        <strong v-else-if="seg.type === 'strong'" class="answer-strong">{{ seg.text }}</strong>
+                        <code v-else-if="seg.type === 'code'" class="answer-code">{{ seg.text }}</code>
+                        <span v-else>{{ seg.text ?? seg.raw }}</span>
                       </template>
-                      <template v-else>{{ message.content }}</template>
                     </div>
 
                     <div v-if="shouldShowSources(message)" class="source-chips-bar">
@@ -1432,6 +1431,11 @@ const shouldShowSources = message => {
   font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; vertical-align: baseline;
 }
 .inline-cite-btn:hover { background: #e1f2fa; }
+.answer-strong { font-weight: 650; color: #0c3559; }
+.answer-code {
+  padding: 1px 6px; border-radius: 5px; background: #e9f5fc; color: #0b5e96;
+  font-size: 0.92em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
 .cite-drawer { display: flex; flex-direction: column; gap: 16px; }
 .cite-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #e3eef4; }
 .cite-header h3 { margin: 0 0 6px; font-size: 16px; color: #102a43; }

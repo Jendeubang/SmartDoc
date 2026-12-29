@@ -49,14 +49,23 @@ export function renderAnswerSegments(answerText = '') {
   const source = String(answerText || '')
   if (!source) return []
   const out = []
-  const regex = /\[(\d{1,2})\]/g
+  const regex = /(^|\n)#{1,4}\s+([^\n]+)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|`([^`\n]+?)`|\[(\d{1,2})\]/g
   let lastIndex = 0
   let match
   while ((match = regex.exec(source)) !== null) {
     if (match.index > lastIndex) {
       out.push({ type: 'text', text: source.slice(lastIndex, match.index) })
     }
-    out.push({ type: 'citation', index: Number(match[1]), raw: match[0] })
+    if (match[2] !== undefined) {
+      if (match[1]) out.push({ type: 'text', text: match[1] })
+      out.push({ type: 'strong', text: match[2].trim() })
+    } else if (match[3] !== undefined || match[4] !== undefined) {
+      out.push({ type: 'strong', text: match[3] ?? match[4] })
+    } else if (match[5] !== undefined) {
+      out.push({ type: 'code', text: match[5] })
+    } else if (match[6] !== undefined) {
+      out.push({ type: 'citation', index: Number(match[6]), raw: match[0] })
+    }
     lastIndex = regex.lastIndex
   }
   if (lastIndex < source.length) {

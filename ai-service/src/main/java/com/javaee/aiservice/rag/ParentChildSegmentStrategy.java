@@ -22,11 +22,17 @@ import java.util.regex.Pattern;
 @Component
 public class ParentChildSegmentStrategy implements SegmentStrategy {
     private static final int MAX_PARENT_CHARS = 1000;
+    private static final int SUBHEADING_MIN_FLUSH_CHARS = 450;
     private static final int CHILD_TARGET_CHARS = 260;
     private static final int CHILD_OVERLAP_CHARS = 50;
 
-    private static final Pattern HEADING_PATTERN = Pattern.compile(
-            "^(#{1,6}\\s+.+|第[一二三四五六七八九十百千0-9]+[章节篇部条]\\s*.*|[一二三四五六七八九十]+、\\s*.+|\\d+(\\.\\d+){0,3}[、.\\s]+\\S.*)$");
+    private static final Pattern MAJOR_HEADING_PATTERN = Pattern.compile(
+            "^(#\\s+.+|第[一二三四五六七八九十百千0-9]+[章篇部]\\s*.*)$");
+    private static final Pattern SUB_HEADING_PATTERN = Pattern.compile(
+            "^(#{2,6}\\s+.+|第[一二三四五六七八九十百千0-9]+[节条]\\s*.*|[一二三四五六七八九十]+、\\s*.+)$");
+    private static final Pattern NUMBERED_HEADING_PATTERN = Pattern.compile(
+            "^\\d+(\\.\\d+){0,2}[、.\\s]+\\S.*$");
+    private static final Pattern SENTENCE_END_PATTERN = Pattern.compile("[。！？；.!?;]$");
 
     @Override
     public String getStrategyName() {
@@ -71,21 +77,65 @@ public class ParentChildSegmentStrategy implements SegmentStrategy {
         StringBuilder buf = new StringBuilder();
         int parentIdx = 0;
         boolean insideTable = false;
+        boolean bufHasTable = false;
+        boolean hasBodyContent = false;
+        boolean inFrontmatter = lines.length > 0 && "---".equals(lines[0].trim());
+        boolean frontmatterClosed = false;
 
-        for (String rawLine : lines) {
+        for (int i = 0; i < lines.length; i++) {
+            String rawLine = lines[i];
             String line = rawLine.trim();
-            boolean isTableLine = line.startsWith("|") && line.endsWith("|");
-            boolean isHeading = !isTableLine && line.length() <= 80 && HEADING_PATTERN.matcher(line).matches();
 
-            if (isHeading && buf.length() > 0) {
+            if (inFrontmatter) {
+                if (buf.length() > 0) buf.append("\n");
+                buf.append(rawLine);
+                if (i == 0) {
+                    continue;
+                }
+                if (line.startsWith("title:") && "正文".equals(currentTitle)) {
+                    String fmTitle = line.substring(6).trim();
+                    if (!fmTitle.isEmpty()) currentTitle = cleanHeading(fmTitle);
+                }
+                if ("---".equals(line)) {
+                    inFrontmatter = false;
+                    frontmatterClosed = true;
+                }
+                continue;
+            }
+
+            boolean isTableLine = line.startsWith("|") && line.endsWith("|");
+            boolean isMajor = !isTableLine && line.length() <= 80 && isMajorHeading(line);
+            boolean isSub = !isTableLine && !isMajor && line.length() <= 80 && isSubHeading(line);
+
+            if (isMajor && hasBodyContent && buf.length() > 0) {
                 parentIdx = flushParentBlocks(sections, documentId, currentTitle, buf.toString().trim(), parentIdx);
                 buf.setLength(0);
                 currentTitle = cleanHeading(line);
-                buf.append(line).append("\n");
+                buf.append(line);
                 insideTable = false;
+                bufHasTable = false;
+                hasBodyContent = false;
                 continue;
             }
-            if (isHeading) {
+            if (isMajor) {
+                currentTitle = cleanHeading(line);
+                if (buf.length() > 0) buf.append("\n");
+                buf.append(rawLine);
+                frontmatterClosed = false;
+                continue;
+            }
+
+            if (isSub && hasBodyContent && (buf.length() >= SUBHEADING_MIN_FLUSH_CHARS || bufHasTable)) {
+                parentIdx = flushParentBlocks(sections, documentId, currentTitle, buf.toString().trim(), parentIdx);
+                buf.setLength(0);
+                currentTitle = cleanHeading(line);
+                buf.append(line);
+                insideTable = false;
+                bufHasTable = false;
+                hasBodyContent = false;
+                continue;
+            }
+            if (isSub && "正文".equals(currentTitle)) {
                 currentTitle = cleanHeading(line);
             }
 
@@ -93,23 +143,47 @@ public class ParentChildSegmentStrategy implements SegmentStrategy {
             if (!isTableLine && insideTable && buf.length() >= MAX_PARENT_CHARS) {
                 parentIdx = flushParentBlocks(sections, documentId, currentTitle, buf.toString().trim(), parentIdx);
                 buf.setLength(0);
+                bufHasTable = false;
+                hasBodyContent = false;
             }
             insideTable = isTableLine;
+            if (isTableLine) bufHasTable = true;
 
             if (!isTableLine && line.isEmpty() && buf.length() >= MAX_PARENT_CHARS) {
                 parentIdx = flushParentBlocks(sections, documentId, currentTitle, buf.toString().trim(), parentIdx);
                 buf.setLength(0);
+                bufHasTable = false;
+                hasBodyContent = false;
                 continue;
             }
 
             if (buf.length() > 0) buf.append("\n");
             buf.append(rawLine);
+            if (!line.isEmpty() && !isSub && !frontmatterClosed) {
+                hasBodyContent = true;
+            }
+            if (!line.isEmpty()) {
+                frontmatterClosed = false;
+            }
         }
 
         if (buf.length() > 0) {
             flushParentBlocks(sections, documentId, currentTitle, buf.toString().trim(), parentIdx);
         }
         return sections;
+    }
+
+    private boolean isMajorHeading(String line) {
+        return MAJOR_HEADING_PATTERN.matcher(line).matches();
+    }
+
+    private boolean isSubHeading(String line) {
+        if (SUB_HEADING_PATTERN.matcher(line).matches()) {
+            return true;
+        }
+        return line.length() <= 36
+                && NUMBERED_HEADING_PATTERN.matcher(line).matches()
+                && !SENTENCE_END_PATTERN.matcher(line).find();
     }
 
     private int flushParentBlocks(List<ParentSection> sections, String documentId,

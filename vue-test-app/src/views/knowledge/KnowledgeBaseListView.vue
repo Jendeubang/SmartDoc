@@ -318,9 +318,9 @@ const commandHandler = async (command, kb) => {
   if (command === 'edit') openEdit(kb)
   if (command === 'delete') {
     try {
-      await ElMessageBox.confirm(`删除知识库“${kb.name}”？其中的文档不会被删除，会移入默认知识库。`, '删除知识库', { type: 'warning' })
+      await ElMessageBox.confirm(`删除知识库“${kb.name}”？其中的文档不会被删除，将自动移至其他可用知识库。`, '删除知识库', { type: 'warning' })
       await kbApi.remove(kb.id)
-      ElMessage.success('知识库已删除，文档已移入默认知识库')
+      ElMessage.success('知识库已删除，文档已迁移至其他可用知识库')
       await load()
     } catch (_) { /* cancelled */ }
   }

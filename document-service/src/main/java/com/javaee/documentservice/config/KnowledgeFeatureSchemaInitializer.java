@@ -36,7 +36,6 @@ public class KnowledgeFeatureSchemaInitializer {
         createAuditTable();
         addHybridEmbeddingColumns();
         createMonitoringTables();
-        seedDefaultKnowledgeBase();
         seedDefaultEnterpriseSpace();
         ensureEnterpriseAdvancedTables();
         backfillDocuments();
@@ -609,22 +608,25 @@ public class KnowledgeFeatureSchemaInitializer {
                                CASE WHEN LOWER(role)='admin' THEN 'admin' ELSE 'viewer' END
                         FROM `user` WHERE status=1
                         """);
-                jdbc.update("""
-                        INSERT IGNORE INTO kb_space_share (id, knowledge_base_id, space_id, shared_by_user_id, permission)
-                        VALUES ('sps-default', 'default', 'space-default', ?, 'viewer')
-                        """, primaryAdminId);
             }
         } catch (Exception ignored) { }
     }
 
     private void backfillDocuments() {
-        jdbc.update("UPDATE document SET knowledge_base_id='default' WHERE knowledge_base_id IS NULL OR knowledge_base_id=''");
+        List<String> fallbackRows = jdbc.query(
+                "SELECT id FROM knowledge_base WHERE deleted=0 ORDER BY CASE WHEN visibility='ORGANIZATION' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
+                (rs, n) -> rs.getString("id"));
+        if (!fallbackRows.isEmpty()) {
+            String fallbackKbId = fallbackRows.get(0);
+            jdbc.update("UPDATE document SET knowledge_base_id=? WHERE knowledge_base_id IS NULL OR knowledge_base_id=''", fallbackKbId);
+        }
+        String fallbackExpr = fallbackRows.isEmpty() ? "NULL" : "'" + fallbackRows.get(0).replace("'", "") + "'";
         jdbc.update("""
                 INSERT IGNORE INTO document_governance
                   (id, document_id, knowledge_base_id, doc_no, doc_version, status, published_at, created_at, updated_at)
                 SELECT CONCAT('gov-', REPLACE(UUID(), '-', '')),
                        d.id,
-                       COALESCE(NULLIF(d.knowledge_base_id, ''), 'default'),
+                       COALESCE(NULLIF(d.knowledge_base_id, ''), %s),
                        CONCAT('DOC-', UPPER(LEFT(REPLACE(d.id, '-', ''), 8))),
                        'A/0',
                        'published',
@@ -634,6 +636,6 @@ public class KnowledgeFeatureSchemaInitializer {
                 FROM document d
                 LEFT JOIN document_governance g ON g.document_id = d.id
                 WHERE g.document_id IS NULL
-                """);
+                """.formatted(fallbackExpr));
     }
 }

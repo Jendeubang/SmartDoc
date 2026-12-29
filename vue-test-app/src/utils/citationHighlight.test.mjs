@@ -22,3 +22,20 @@ test('renderAnswerSegments parses inline [1] and [2] citation markers', () => {
   assert.deepEqual(segs[1], { type: 'citation', index: 1, raw: '[1]' })
   assert.deepEqual(segs[3], { type: 'citation', index: 2, raw: '[2]' })
 })
+
+test('renderAnswerSegments converts markdown bold, inline code, and headings without raw symbols', () => {
+  const segs = renderAnswerSegments('请假超过1天需由**部门负责人和人力资源部**审批[2]；紧急加班可事后**24小时内**补单[3]，详见 `BB-HR-002`。')
+  assert.deepEqual(
+    segs.filter(s => s.type === 'strong').map(s => s.text),
+    ['部门负责人和人力资源部', '24小时内']
+  )
+  assert.deepEqual(
+    segs.filter(s => s.type === 'code').map(s => s.text),
+    ['BB-HR-002']
+  )
+  assert.deepEqual(
+    segs.filter(s => s.type === 'citation').map(s => s.index),
+    [2, 3]
+  )
+  assert.ok(segs.every(s => !String(s.text || '').includes('**')))
+})

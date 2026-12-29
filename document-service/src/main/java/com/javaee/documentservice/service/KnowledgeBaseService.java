@@ -595,11 +595,16 @@ public class KnowledgeBaseService {
 
     @Transactional
     public void delete(String id, Long userId, boolean admin) {
-        if ("default".equals(id)) throw new BusinessException("默认知识库不能删除");
         Map<String, Object> kb = getAccessible(id, userId, admin);
         if (!Boolean.TRUE.equals(kb.get("canDelete"))) throw new BusinessException("只有知识库负责人（Owner）、删除权限人或系统管理员可以删除");
-        jdbc.update("UPDATE document SET knowledge_base_id='default' WHERE knowledge_base_id=?", id);
-        jdbc.update("UPDATE document_governance SET knowledge_base_id='default' WHERE knowledge_base_id=?", id);
+        List<String> fallbackRows = jdbc.query(
+                "SELECT id FROM knowledge_base WHERE deleted=0 AND id<>? ORDER BY CASE WHEN visibility='ORGANIZATION' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
+                (rs, n) -> rs.getString("id"), id);
+        if (!fallbackRows.isEmpty()) {
+            String fallbackKbId = fallbackRows.get(0);
+            jdbc.update("UPDATE document SET knowledge_base_id=? WHERE knowledge_base_id=?", fallbackKbId, id);
+            jdbc.update("UPDATE document_governance SET knowledge_base_id=? WHERE knowledge_base_id=?", fallbackKbId, id);
+        }
         jdbc.update("DELETE FROM kb_permission WHERE knowledge_base_id=?", id);
         jdbc.update("UPDATE knowledge_base SET deleted=1, review_required=0 WHERE id=?", id);
     }

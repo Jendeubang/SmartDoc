@@ -44,6 +44,16 @@ public class ChatCaptureService {
     private static final DateTimeFormatter HM_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm");
     private static final Pattern CHAT_LINE = Pattern.compile("^([^:：\\n]{1,24})(?:\\s+(\\d{1,2}:\\d{2}(?::\\d{2})?))?[:：]\\s*(.+)$");
     private static final Pattern BRACKET_EMOJI = Pattern.compile("\\[[^\\]]{1,12}\\]");
+    private static final Pattern INLINE_CITATION = Pattern.compile("\\s*\\[\\d+\\]");
+    private static final Pattern SELF_SUMMARY_QUERY = Pattern.compile(
+            ".*(总结|汇总|回顾).*(聊过|群聊|今天|今日|本周|本月|日报|周报|月报).*|.*(群里|今天|今日).*(聊了什么|讨论了什么|说了什么).*");
+    private static final List<String> BOT_INEFFECTIVE_PHRASES = List.of(
+            "暂未查到", "未查到", "没有查到", "资料中暂未", "知识库中暂未",
+            "未在公司资料中", "未找到相关", "暂无相关", "无法回答", "不能回答",
+            "查询未能完成", "问答失败", "处理消息时出现异常", "暂不可用",
+            "无权访问", "尚未绑定", "已停用或已离职", "请重试", "请指定知识库",
+            "我是您的企业智能助手"
+    );
     private static final Set<String> NOISE_EXACT = Set.of(
             "收到", "好的", "好滴", "好嘞", "好哒", "好", "行", "行吧", "嗯", "嗯嗯", "哦", "哦哦", "噢",
             "明白", "明白了", "知道了", "了解", "了解了", "ok", "okay", "yes", "no", "yeah", "yep",
@@ -172,6 +182,7 @@ public class ChatCaptureService {
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                     """);
             log.info("[ChatCapture] 群聊沉淀与日/周/月幂等归档数据表已就绪");
+            migrateLegacyGroupPoliciesToDedicatedKbs();
             backfillExistingWeComGroups();
             archiveExecutor.submit(this::scheduledArchiveSweep);
         } catch (Exception e) {
@@ -207,7 +218,57 @@ public class ChatCaptureService {
     }
 
     /**
-     * 自动同步 wecom_bot_session 中已发生过对话的企微群（兼容群聊沉淀模块上线前的历史群会话）。
+     * 判断 @机器人 回复是否属于「有效解决问题的答复」，用于决定是否沉淀到群知识库。
+     * 过滤：寒暄/问候、指令、无命中/拒答、报错/无权限、不确定反问、以及“总结群聊”类防递归自引用问题。
+     */
+    static boolean isEffectiveBotAnswer(String question, String answer, String provider) {
+        if (answer == null || answer.isBlank()) return false;
+        if ("assistant-greeting".equalsIgnoreCase(provider)) return false;
+
+        String cleanedAnswer = INLINE_CITATION.matcher(answer).replaceAll("").trim();
+        if (cleanedAnswer.length() < 20) return false;
+
+        String cleanedQ = WeComIntentRouter.stripMention(question == null ? "" : question).trim();
+        if (cleanedQ.isEmpty() || cleanedQ.startsWith("/")) return false;
+        if (isNoiseChatter(cleanedQ)) return false;
+        if (SELF_SUMMARY_QUERY.matcher(cleanedQ).matches()) return false;
+
+        for (String phrase : BOT_INEFFECTIVE_PHRASES) {
+            if (cleanedAnswer.contains(phrase)) {
+                return false;
+            }
+        }
+        if (cleanedAnswer.contains("不太确定") || cleanedAnswer.contains("具体指哪部分") || cleanedAnswer.contains("请补充说明")) {
+            if (cleanedAnswer.length() < 120 || cleanedAnswer.startsWith("您问的")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String formatBotReplyContent(String askerName, String question, String replyText) {
+        String cleanedReply = INLINE_CITATION.matcher(replyText).replaceAll("").trim();
+        if (cleanedReply.length() > 1200) {
+            cleanedReply = cleanedReply.substring(0, 1200) + "…";
+        }
+        String shortQ = WeComIntentRouter.stripMention(question == null ? "" : question)
+                .replaceAll("\\s+", " ").trim();
+        if (shortQ.length() > 60) {
+            shortQ = shortQ.substring(0, 60) + "…";
+        }
+        String who = (askerName == null || askerName.isBlank()) ? "群成员" : askerName.trim();
+        return "【回复" + who + "关于「" + shortQ + "」的解答】\n" + cleanedReply;
+    }
+
+    private static LocalDate toLocalDate(Object tsObj) {
+        if (tsObj instanceof Timestamp ts) return ts.toLocalDateTime().toLocalDate();
+        if (tsObj instanceof LocalDateTime ldt) return ldt.toLocalDate();
+        if (tsObj instanceof java.util.Date d) return d.toInstant().atZone(CN_ZONE).toLocalDate();
+        return null;
+    }
+
+    /**
+     * 自动同步 wecom_bot_session 中已发生过对话的企微群（兼容群聊沉淀模块上线前的历史群会话与有效机器人解答）。
      */
     private void backfillExistingWeComGroups() {
         try {
@@ -219,7 +280,7 @@ public class ChatCaptureService {
             for (Map<String, Object> s : sessions) {
                 String cid = str(s.get("chat_id"));
                 if (cid.isEmpty()) continue;
-                ensurePolicyForGroup(cid, null);
+                Map<String, Object> policy = ensurePolicyForGroup(cid, null);
                 jdbc.update("""
                         UPDATE chat_capture_policy
                         SET last_message_at = COALESCE(last_message_at, ?)
@@ -228,23 +289,67 @@ public class ChatCaptureService {
                 String convId = str(s.get("conversation_id"));
                 String senderId = str(s.get("wecom_user_id"));
                 if (!convId.isEmpty()) {
-                    List<Map<String, Object>> userMsgs = jdbc.queryForList("""
-                            SELECT id, content, created_at FROM kb_chat_message
-                            WHERE conversation_id = ? AND role = 'user'
-                            ORDER BY id ASC LIMIT 50
+                    List<Map<String, Object>> convMsgs = jdbc.queryForList("""
+                            SELECT id, role, content, created_at FROM kb_chat_message
+                            WHERE conversation_id = ? AND role IN ('user', 'assistant')
+                            ORDER BY id ASC LIMIT 100
                             """, convId);
                     String senderName = resolveSenderDisplayName(senderId);
-                    for (Map<String, Object> m : userMsgs) {
+                    String lastUserQuestion = "";
+                    Set<LocalDate> datesNeedingRefresh = new LinkedHashSet<>();
+                    for (Map<String, Object> m : convMsgs) {
+                        String role = str(m.get("role"));
                         String content = str(m.get("content"));
-                        if (content.length() < 2) continue;
-                        String status = isNoiseChatter(content) ? "NOISE_FILTERED" : "AUTO_CAPTURED";
-                        String msgId = "backfill-kbmsg-" + m.get("id");
-                        String id = "cm-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-                        jdbc.update("""
-                                INSERT IGNORE INTO chat_capture_message
-                                  (id, chat_id, msg_id, sender_wecom_id, sender_name, msg_type, content, source_channel, review_status, msg_time)
-                                VALUES (?, ?, ?, ?, ?, 'text', ?, 'wecom_aibot', ?, ?)
-                                """, id, cid, msgId, senderId, senderName, content, status, m.get("created_at"));
+                        if ("user".equalsIgnoreCase(role)) {
+                            lastUserQuestion = content;
+                            if (content.length() < 2) continue;
+                            String status = isNoiseChatter(content) ? "NOISE_FILTERED" : "AUTO_CAPTURED";
+                            String msgId = "backfill-kbmsg-" + m.get("id");
+                            String id = "cm-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+                            jdbc.update("""
+                                    INSERT IGNORE INTO chat_capture_message
+                                      (id, chat_id, msg_id, sender_wecom_id, sender_name, msg_type, content, source_channel, review_status, msg_time)
+                                    VALUES (?, ?, ?, ?, ?, 'text', ?, 'wecom_aibot', ?, ?)
+                                    """, id, cid, msgId, senderId, senderName, content, status, m.get("created_at"));
+                        } else if ("assistant".equalsIgnoreCase(role)) {
+                            if (!isEffectiveBotAnswer(lastUserQuestion, content, null)) continue;
+                            String formatted = formatBotReplyContent(senderName, lastUserQuestion, content);
+                            String msgId = "backfill-kbmsg-" + m.get("id");
+                            String id = "cm-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+                            int inserted = jdbc.update("""
+                                    INSERT IGNORE INTO chat_capture_message
+                                      (id, chat_id, msg_id, sender_wecom_id, sender_name, msg_type, content, source_channel, review_status, msg_time)
+                                    VALUES (?, ?, ?, 'smartdoc_bot', '智能助手（解答）', 'bot_reply', ?, 'wecom_aibot', 'AUTO_CAPTURED', ?)
+                                    """, id, cid, msgId, formatted, m.get("created_at"));
+                            if (inserted > 0) {
+                                LocalDate d = toLocalDate(m.get("created_at"));
+                                if (d != null) datesNeedingRefresh.add(d);
+                            }
+                        }
+                    }
+                    if (!datesNeedingRefresh.isEmpty() && asBool(policy.get("enabled"))) {
+                        final Map<String, Object> policySnap = new LinkedHashMap<>(policy);
+                        final List<LocalDate> refreshDates = new ArrayList<>(datesNeedingRefresh);
+                        archiveExecutor.submit(() -> {
+                            Long adminId = resolvePrimaryAdminId();
+                            Set<String> refreshedKeys = new HashSet<>();
+                            for (LocalDate d : refreshDates) {
+                                List<String> types = new ArrayList<>();
+                                if (asBool(policySnap.get("archive_daily"))) types.add("DAILY");
+                                if (asBool(policySnap.get("archive_weekly"))) types.add("WEEKLY");
+                                if (asBool(policySnap.get("archive_monthly"))) types.add("MONTHLY");
+                                for (String pType : types) {
+                                    PeriodWindow w = resolveWindow(pType, d);
+                                    if (!refreshedKeys.add(pType + ":" + w.key())) continue;
+                                    try {
+                                        buildOrUpdateArchive(cid, policySnap, pType, d, adminId);
+                                    } catch (Exception e) {
+                                        log.warn("[ChatCapture] 回填机器人解答后刷新归档失败 chatId={}, period={}: {}",
+                                                cid, w.key(), e.getMessage());
+                                    }
+                                }
+                            }
+                        });
                     }
                 }
             }
@@ -254,11 +359,65 @@ public class ChatCaptureService {
     }
 
     /**
+     * 实时沉淀企微群内 @机器人 的有效解答：绕过入站消息的 5 秒防抖，确保问答成对进入归档与知识库检索。
+     */
+    public boolean recordBotReply(String chatId, String traceOrMsgId, String askerWeComId,
+                                  String question, String replyText, String provider) {
+        if (chatId == null || chatId.isBlank() || "direct".equalsIgnoreCase(chatId.trim())) {
+            return false;
+        }
+        if (!isEffectiveBotAnswer(question, replyText, provider)) {
+            log.debug("[ChatCapture] 跳过非有效机器人回复 chatId={}, provider={}", chatId, provider);
+            return false;
+        }
+        String cleanChatId = chatId.trim();
+        try {
+            Map<String, Object> policy = ensurePolicyForGroup(cleanChatId, null);
+            boolean enabled = asBool(policy.get("enabled"));
+            String askerName = resolveSenderDisplayName(askerWeComId);
+            String formatted = formatBotReplyContent(askerName, question, replyText);
+            String dedupeKey = (traceOrMsgId == null || traceOrMsgId.isBlank())
+                    ? null
+                    : "bot-reply-" + traceOrMsgId.trim();
+            String id = "cm-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            LocalDateTime now = LocalDateTime.now(CN_ZONE);
+
+            jdbc.update("""
+                    INSERT IGNORE INTO chat_capture_message
+                      (id, chat_id, msg_id, sender_wecom_id, sender_name, msg_type, content, source_channel, review_status, msg_time)
+                    VALUES (?, ?, ?, 'smartdoc_bot', '智能助手（解答）', 'bot_reply', ?, 'wecom_aibot', 'AUTO_CAPTURED', ?)
+                    """, id, cleanChatId, dedupeKey, formatted, Timestamp.valueOf(now));
+            jdbc.update("UPDATE chat_capture_policy SET last_message_at=?, updated_at=NOW() WHERE chat_id=?",
+                    Timestamp.valueOf(now), cleanChatId);
+
+            if (enabled) {
+                lastAutoRefreshMs.put(cleanChatId, System.currentTimeMillis());
+                archiveExecutor.submit(() -> {
+                    try {
+                        refreshArchivesForGroup(cleanChatId, null, resolvePrimaryAdminId());
+                    } catch (Exception e) {
+                        log.warn("[ChatCapture] 机器人解答后自动刷新群归档失败 chatId={}: {}", cleanChatId, e.getMessage());
+                    }
+                });
+            }
+            return true;
+        } catch (Exception e) {
+            log.warn("[ChatCapture] 记录机器人有效解答异常: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * 企微智能机器人长连接实时采集钩子：
      * 收到任何群聊（或单聊）有效消息时自动登记群策略、记录消息，并在开启「免审核自动沉淀」时异步增量更新日/周/月归档。
      */
     public void recordIncomingWeComMessage(String chatId, String msgId, String senderWeComId,
                                            String msgType, String content) {
+        recordIncomingWeComMessage(chatId, msgId, senderWeComId, msgType, content, null);
+    }
+
+    public void recordIncomingWeComMessage(String chatId, String msgId, String senderWeComId,
+                                           String msgType, String content, String preferredGroupName) {
         if (chatId == null || chatId.isBlank() || content == null || content.isBlank()) return;
         String cleanChatId = chatId.trim();
         String cleanedContent = WeComIntentRouter.stripMention(content);
@@ -269,7 +428,20 @@ public class ChatCaptureService {
             return;
         }
         try {
-            Map<String, Object> policy = ensurePolicyForGroup(cleanChatId, null);
+            Map<String, Object> policy = ensurePolicyForGroup(cleanChatId, preferredGroupName);
+            if (preferredGroupName != null && !preferredGroupName.isBlank()) {
+                String cleanPref = preferredGroupName.trim();
+                String curName = str(policy.get("group_name"));
+                if (curName.isEmpty() || curName.equals(defaultGroupName(cleanChatId)) || curName.startsWith("wr")) {
+                    String curKbId = str(policy.get("target_kb_id"));
+                    jdbc.update("UPDATE chat_capture_policy SET group_name=?, updated_at=NOW() WHERE chat_id=?",
+                            cleanPref, cleanChatId);
+                    if (curKbId.startsWith("kb-grp-")) {
+                        syncAutoGroupKbMetadata(curKbId, cleanPref, strOr(policy.get("sensitivity_level"), "INTERNAL"));
+                    }
+                    policy = ensurePolicyForGroup(cleanChatId, null);
+                }
+            }
             boolean enabled = asBool(policy.get("enabled"));
             boolean isNoise = isNoiseChatter(cleanedContent);
             // 自动清洗水聊：水聊标为 NOISE_FILTERED 不进入归档；关键信息直接免审核 AUTO_CAPTURED 并自动归档！
@@ -507,7 +679,7 @@ public class ChatCaptureService {
             String who = strOr(m.get("sender_name"), strOr(m.get("sender_wecom_id"), "群成员"));
             String timeStr = formatShortTime(m.get("msg_time"));
             String line = "[" + timeStr + "] " + who + "：" + str(m.get("content"));
-            if (transcript.length() + line.length() > 4500) break;
+            if (transcript.length() + line.length() > 6500) break;
             transcript.append(line).append("\n");
         }
 
@@ -599,9 +771,10 @@ public class ChatCaptureService {
                 你是企业知识库群聊信息清洗与归档专家。请对以下企业微信群聊记录先彻底清洗水聊、寒暄、闲扯、纯情绪表达，再只提炼有长期保留价值的关键信息，整理为简洁清晰的【%s】Markdown 文档。
                 严格要求：
                 1. 彻底删除水聊：忽略问候、收到、好的、表情、玩笑、无实质结论的闲聊；
-                2. 只保留关键信息：明确结论与决策、时间节点与截止日期、待办事项与责任人、制度/报价/配置/故障排查要点、重要资料；
+                2. 只保留关键信息：明确结论与决策、时间节点与截止日期、待办事项与责任人、制度/报价/配置/故障排查要点、重要资料，以及群内提问与「智能助手（解答）」给出的有效答复（保留完整“问题→解答要点”对应关系，不要只记提问漏掉解答）；
                 3. 按以下结构输出（没有实质内容的小节直接省略，绝不编造、不凑字数）：
                    ## 核心结论与决策
+                   ## 常见问题与有效解答
                    ## 重点业务事项
                    ## 待办与责任人
                    ## 关键参数 / 规范要点
@@ -672,8 +845,8 @@ public class ChatCaptureService {
                 SELECT m.id, m.chat_id, m.sender_wecom_id, m.sender_name, m.msg_type,
                        m.content, m.source_channel, m.review_status, m.document_id, m.msg_time,
                        COALESCE(p.group_name, m.chat_id) AS group_name,
-                       COALESCE(p.target_kb_id, 'default') AS target_kb_id,
-                       COALESCE(k.name, p.target_kb_id, '默认知识库') AS kb_name
+                       COALESCE(p.target_kb_id, '') AS target_kb_id,
+                       COALESCE(k.name, p.target_kb_id, '未指定知识库') AS kb_name
                 FROM chat_capture_message m
                 LEFT JOIN chat_capture_policy p ON p.chat_id = m.chat_id
                 LEFT JOIN knowledge_base k ON k.id = p.target_kb_id
@@ -717,7 +890,10 @@ public class ChatCaptureService {
     public Map<String, Object> importChatTranscript(Map<String, Object> body, Long actorUserId) {
         String chatId = str(body.get("chatId"));
         String groupName = str(body.get("groupName"));
-        String targetKbId = strOr(body.get("targetKbId"), "default");
+        String rawTargetKbId = str(body.get("targetKbId"));
+        if ("default".equalsIgnoreCase(rawTargetKbId) || "__AUTO__".equalsIgnoreCase(rawTargetKbId)) {
+            rawTargetKbId = "";
+        }
         String rawText = str(body.get("rawText"));
         boolean autoRefresh = !body.containsKey("autoRefresh") || asBool(body.get("autoRefresh"));
 
@@ -728,9 +904,17 @@ public class ChatCaptureService {
             chatId = "group-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         }
         Map<String, Object> policy = ensurePolicyForGroup(chatId, groupName.isEmpty() ? null : groupName);
-        if (!groupName.isEmpty() || !targetKbId.isEmpty()) {
+        String finalGroupName = groupName.isEmpty() ? strOr(policy.get("group_name"), defaultGroupName(chatId)) : groupName;
+        String finalSensitivity = strOr(policy.get("sensitivity_level"), "INTERNAL");
+        String targetKbId = (rawTargetKbId.isEmpty() || !isActiveKb(rawTargetKbId))
+                ? ensureGroupKnowledgeBase(chatId, finalGroupName, finalSensitivity)
+                : rawTargetKbId;
+        if (!groupName.isEmpty() || !targetKbId.equals(str(policy.get("target_kb_id")))) {
             jdbc.update("UPDATE chat_capture_policy SET group_name=?, target_kb_id=?, updated_at=NOW() WHERE chat_id=?",
-                    groupName.isEmpty() ? str(policy.get("group_name")) : groupName, targetKbId, chatId);
+                    finalGroupName, targetKbId, chatId);
+            if (targetKbId.startsWith("kb-grp-")) {
+                syncAutoGroupKbMetadata(targetKbId, finalGroupName, finalSensitivity);
+            }
             policy = ensurePolicyForGroup(chatId, null);
         }
 
@@ -924,9 +1108,19 @@ public class ChatCaptureService {
             chatId = "group-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         }
         String groupName = strOr(body.get("groupName"), defaultGroupName(chatId));
-        String targetKbId = strOr(body.get("targetKbId"), "default");
         String sensitivity = strOr(body.get("sensitivityLevel"), "INTERNAL").toUpperCase(Locale.ROOT);
         String captureMode = strOr(body.get("captureMode"), "AUTO_SUMMARY").toUpperCase(Locale.ROOT);
+        String rawTargetKbId = str(body.get("targetKbId"));
+        String targetKbId;
+        if (rawTargetKbId.isEmpty() || "__AUTO__".equalsIgnoreCase(rawTargetKbId)
+                || "default".equalsIgnoreCase(rawTargetKbId) || !isActiveKb(rawTargetKbId)) {
+            targetKbId = ensureGroupKnowledgeBase(chatId, groupName, sensitivity);
+        } else {
+            targetKbId = rawTargetKbId;
+        }
+        if (targetKbId.startsWith("kb-grp-")) {
+            syncAutoGroupKbMetadata(targetKbId, groupName, sensitivity);
+        }
         boolean daily = !body.containsKey("archiveDaily") || asBool(body.get("archiveDaily"));
         boolean weekly = !body.containsKey("archiveWeekly") || asBool(body.get("archiveWeekly"));
         boolean monthly = !body.containsKey("archiveMonthly") || asBool(body.get("archiveMonthly"));
@@ -950,15 +1144,28 @@ public class ChatCaptureService {
                 """, chatId, groupName, targetKbId, sensitivity, captureMode,
                 daily ? 1 : 0, weekly ? 1 : 0, monthly ? 1 : 0, enabled ? 1 : 0);
 
-        // 同步更新该群已有归档的标题，使重命名后日报/周报/月报名称立刻对齐
+        // 同步更新该群已有归档的标题及所属知识库，使重命名后日报/周报/月报名称立刻对齐
         try {
             jdbc.update("""
                     UPDATE chat_capture_archive
-                    SET title = CONCAT(?, ' - ',
+                    SET target_kb_id = ?,
+                        title = CONCAT(?, ' - ',
                         CASE period_type WHEN 'MONTHLY' THEN '群聊月报' WHEN 'WEEKLY' THEN '群聊周报' ELSE '群聊日报' END,
                         '（', period_label, '）')
                     WHERE chat_id = ?
-                    """, groupName, chatId);
+                    """, targetKbId, groupName, chatId);
+            jdbc.update("""
+                    UPDATE document d
+                    INNER JOIN chat_capture_archive a ON a.document_id = d.id
+                    SET d.knowledge_base_id = ?
+                    WHERE a.chat_id = ?
+                    """, targetKbId, chatId);
+            jdbc.update("""
+                    UPDATE document_governance g
+                    INNER JOIN chat_capture_archive a ON a.document_id = g.document_id
+                    SET g.knowledge_base_id = ?
+                    WHERE a.chat_id = ?
+                    """, targetKbId, chatId);
         } catch (Exception ignored) { }
 
         return Map.of("chatId", chatId, "groupName", groupName, "targetKbId", targetKbId, "enabled", enabled);
@@ -970,17 +1177,167 @@ public class ChatCaptureService {
 
     // ==================== Helpers ====================
 
+    static String buildGroupKbId(String chatId) {
+        String raw = (chatId == null || chatId.isBlank()) ? "unknown" : chatId.trim();
+        return "kb-grp-" + sha256HexStatic(raw).substring(0, 12);
+    }
+
+    private static String sha256HexStatic(String input) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(input.hashCode());
+        }
+    }
+
+    private boolean isActiveKb(String kbId) {
+        if (kbId == null || kbId.isBlank()) return false;
+        try {
+            Integer c = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM knowledge_base WHERE id=? AND deleted=0",
+                    Integer.class, kbId.trim());
+            return c != null && c > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String ensureGroupKnowledgeBase(String chatId, String groupName, String sensitivityLevel) {
+        String kbId = buildGroupKbId(chatId);
+        String kbName = (groupName != null && !groupName.isBlank()) ? groupName.trim() : defaultGroupName(chatId);
+        String normSens = (sensitivityLevel == null || sensitivityLevel.isBlank())
+                ? "INTERNAL" : sensitivityLevel.trim().toUpperCase(Locale.ROOT);
+        String desc = "企微群「" + kbName + "」自动沉淀知识库（日报/周报/月报与群文件）";
+        try {
+            Integer existsById = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM knowledge_base WHERE id=? AND deleted=0",
+                    Integer.class, kbId);
+            if (existsById != null && existsById > 0) {
+                return kbId;
+            }
+            List<String> byName = jdbc.query(
+                    "SELECT id FROM knowledge_base WHERE name=? AND deleted=0 LIMIT 1",
+                    (rs, n) -> rs.getString("id"), kbName);
+            if (!byName.isEmpty()) {
+                return byName.get(0);
+            }
+            Long ownerId = resolvePrimaryAdminId();
+            jdbc.update("""
+                    INSERT INTO knowledge_base
+                      (id, name, description, kb_type, owner_user_id, visibility, sensitivity_level, review_required, deleted)
+                    VALUES (?, ?, ?, 'document', ?, 'ORGANIZATION', ?, 0, 0)
+                    ON DUPLICATE KEY UPDATE
+                      name = VALUES(name),
+                      description = VALUES(description),
+                      sensitivity_level = VALUES(sensitivity_level),
+                      deleted = 0,
+                      updated_at = NOW()
+                    """, kbId, kbName, desc, ownerId, normSens);
+            log.info("[ChatCapture] 已按群聊名称自动创建专属知识库: chatId={}, kbId={}, name={}", chatId, kbId, kbName);
+            return kbId;
+        } catch (Exception e) {
+            log.warn("[ChatCapture] 自动创建群聊专属知识库失败 chatId={}: {}", chatId, e.getMessage());
+            return loadWeComDefaultKb();
+        }
+    }
+
+    private void syncAutoGroupKbMetadata(String kbId, String groupName, String sensitivityLevel) {
+        if (kbId == null || !kbId.startsWith("kb-grp-")) return;
+        String kbName = (groupName == null || groupName.isBlank()) ? kbId : groupName.trim();
+        String normSens = (sensitivityLevel == null || sensitivityLevel.isBlank())
+                ? "INTERNAL" : sensitivityLevel.trim().toUpperCase(Locale.ROOT);
+        String desc = "企微群「" + kbName + "」自动沉淀知识库（日报/周报/月报与群文件）";
+        try {
+            jdbc.update("""
+                    UPDATE knowledge_base
+                    SET name = ?, description = ?, sensitivity_level = ?, updated_at = NOW()
+                    WHERE id = ? AND deleted = 0
+                    """, kbName, desc, normSens, kbId);
+        } catch (Exception ignored) { }
+    }
+
+    private void migrateLegacyGroupPoliciesToDedicatedKbs() {
+        try {
+            List<Map<String, Object>> policies = jdbc.queryForList("""
+                    SELECT p.chat_id, p.group_name, p.target_kb_id, p.sensitivity_level
+                    FROM chat_capture_policy p
+                    LEFT JOIN knowledge_base k ON k.id = p.target_kb_id AND k.deleted = 0
+                    WHERE p.chat_id <> 'direct'
+                      AND (p.target_kb_id IS NULL OR p.target_kb_id = '' OR p.target_kb_id = 'default' OR k.id IS NULL)
+                    """);
+            for (Map<String, Object> p : policies) {
+                String chatId = str(p.get("chat_id"));
+                if (chatId.isEmpty()) continue;
+                String groupName = strOr(p.get("group_name"), defaultGroupName(chatId));
+                String sensitivity = strOr(p.get("sensitivity_level"), "INTERNAL");
+                String newKbId = ensureGroupKnowledgeBase(chatId, groupName, sensitivity);
+                jdbc.update("UPDATE chat_capture_policy SET target_kb_id=?, updated_at=NOW() WHERE chat_id=?",
+                        newKbId, chatId);
+                jdbc.update("UPDATE chat_capture_archive SET target_kb_id=?, updated_at=NOW() WHERE chat_id=?",
+                        newKbId, chatId);
+                jdbc.update("UPDATE chat_capture_attachment SET target_kb_id=? WHERE chat_id=?",
+                        newKbId, chatId);
+                jdbc.update("""
+                        UPDATE document d
+                        INNER JOIN chat_capture_archive a ON a.document_id = d.id
+                        SET d.knowledge_base_id = ?
+                        WHERE a.chat_id = ?
+                        """, newKbId, chatId);
+                jdbc.update("""
+                        UPDATE document_governance g
+                        INNER JOIN chat_capture_archive a ON a.document_id = g.document_id
+                        SET g.knowledge_base_id = ?
+                        WHERE a.chat_id = ?
+                        """, newKbId, chatId);
+                // Re-index existing archive docs under the new group KB ID
+                List<Map<String, Object>> archDocs = jdbc.queryForList("""
+                        SELECT document_id, title, summary_markdown
+                        FROM chat_capture_archive
+                        WHERE chat_id = ? AND document_id IS NOT NULL AND summary_markdown IS NOT NULL
+                        """, chatId);
+                for (Map<String, Object> ad : archDocs) {
+                    indexDocumentSafe(str(ad.get("document_id")), str(ad.get("summary_markdown")),
+                            newKbId, str(ad.get("title")));
+                }
+                log.info("[ChatCapture] 已迁移旧群归档至专属知识库: chatId={}, newKbId={}, docs={}",
+                        chatId, newKbId, archDocs.size());
+            }
+        } catch (Exception e) {
+            log.warn("[ChatCapture] 迁移旧群策略到专属知识库失败: {}", e.getMessage());
+        }
+    }
+
     private Map<String, Object> ensurePolicyForGroup(String chatId, String preferredName) {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM chat_capture_policy WHERE chat_id=?", chatId);
-        if (!rows.isEmpty()) return rows.get(0);
+        if (!rows.isEmpty()) {
+            Map<String, Object> existing = rows.get(0);
+            if (!"direct".equalsIgnoreCase(chatId)) {
+                String curKb = str(existing.get("target_kb_id"));
+                if (curKb.isEmpty() || "default".equalsIgnoreCase(curKb) || !isActiveKb(curKb)) {
+                    String gName = strOr(existing.get("group_name"),
+                            (preferredName != null && !preferredName.isBlank()) ? preferredName.trim() : defaultGroupName(chatId));
+                    String newKb = ensureGroupKnowledgeBase(chatId, gName, strOr(existing.get("sensitivity_level"), "INTERNAL"));
+                    jdbc.update("UPDATE chat_capture_policy SET target_kb_id=?, updated_at=NOW() WHERE chat_id=?",
+                            newKb, chatId);
+                    return jdbc.queryForList("SELECT * FROM chat_capture_policy WHERE chat_id=?", chatId).get(0);
+                }
+            }
+            return existing;
+        }
         String name = (preferredName != null && !preferredName.isBlank()) ? preferredName.trim() : defaultGroupName(chatId);
-        String defaultKb = loadWeComDefaultKb();
+        String targetKb = "direct".equalsIgnoreCase(chatId)
+                ? loadWeComDefaultKb()
+                : ensureGroupKnowledgeBase(chatId, name, "INTERNAL");
         jdbc.update("""
                 INSERT IGNORE INTO chat_capture_policy
                   (chat_id, group_name, target_kb_id, sensitivity_level, capture_mode,
                    archive_daily, archive_weekly, archive_monthly, enabled)
                 VALUES (?, ?, ?, 'INTERNAL', 'AUTO_SUMMARY', 1, 1, 1, 1)
-                """, chatId, name, defaultKb);
+                """, chatId, name, targetKb);
         return jdbc.queryForList("SELECT * FROM chat_capture_policy WHERE chat_id=?", chatId).get(0);
     }
 
@@ -1025,11 +1382,20 @@ public class ChatCaptureService {
 
     private String loadWeComDefaultKb() {
         try {
-            List<String> rows = jdbc.query("SELECT default_kb_id FROM wecom_config WHERE id=1",
-                    (rs, n) -> rs.getString("default_kb_id"));
+            List<String> rows = jdbc.query("""
+                    SELECT w.default_kb_id FROM wecom_config w
+                    INNER JOIN knowledge_base k ON k.id = w.default_kb_id AND k.deleted = 0
+                    WHERE w.id=1
+                    """, (rs, n) -> rs.getString(1));
             if (!rows.isEmpty() && rows.get(0) != null && !rows.get(0).isBlank()) return rows.get(0);
         } catch (Exception ignored) { }
-        return "default";
+        try {
+            List<String> first = jdbc.query(
+                    "SELECT id FROM knowledge_base WHERE deleted=0 ORDER BY CASE WHEN visibility='ORGANIZATION' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
+                    (rs, n) -> rs.getString("id"));
+            if (!first.isEmpty()) return first.get(0);
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private String loadKbSensitivity(String kbId) {
@@ -1244,12 +1610,13 @@ public class ChatCaptureService {
     }
 
     private String resolveGroupTargetKb(String chatId, String kbOverride) {
-        if (kbOverride != null && !kbOverride.isBlank()) return kbOverride.trim();
+        if (kbOverride != null && !kbOverride.isBlank() && !"default".equalsIgnoreCase(kbOverride.trim())) {
+            return kbOverride.trim();
+        }
         try {
-            List<String> rows = jdbc.query(
-                    "SELECT target_kb_id FROM chat_capture_policy WHERE chat_id=? LIMIT 1",
-                    (rs, n) -> rs.getString(1), chatId);
-            if (!rows.isEmpty() && rows.get(0) != null && !rows.get(0).isBlank()) return rows.get(0);
+            Map<String, Object> policy = ensurePolicyForGroup(chatId, null);
+            String kb = str(policy.get("target_kb_id"));
+            if (!kb.isEmpty()) return kb;
         } catch (Exception ignored) { }
         return loadWeComDefaultKb();
     }

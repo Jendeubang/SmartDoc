@@ -366,7 +366,7 @@ public class KbChatService {
     public Map<String, Object> askWithLocalUser(String question, String kbId, Long userId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("question", question);
-        body.put("knowledgeBaseId", kbId == null || kbId.isBlank() ? "default" : kbId);
+        body.put("knowledgeBaseId", kbId == null || kbId.isBlank() ? resolveFirstActiveKbId() : kbId);
         return ask(body, userId);
     }
 
@@ -408,7 +408,8 @@ public class KbChatService {
 
         List<String> targetKbIds = resolveTargetKnowledgeBases(kbId, requestedKbIds, spaceId, userId);
         if (targetKbIds.isEmpty()) {
-            targetKbIds = List.of("default");
+            String fallback = resolveFirstActiveKbId();
+            targetKbIds = fallback.isBlank() ? List.of() : List.of(fallback);
         }
         String primaryKbId = targetKbIds.size() == 1 ? targetKbIds.get(0) : "__ALL__";
 
@@ -501,8 +502,19 @@ public class KbChatService {
                     LIMIT 30
                     """, (rs, n) -> rs.getString("id"), deptId, userId, String.valueOf(userId), deptId, deptId);
         } catch (Exception e) {
-            return List.of("default");
+            String fallback = resolveFirstActiveKbId();
+            return fallback.isBlank() ? List.of() : List.of(fallback);
         }
+    }
+
+    private String resolveFirstActiveKbId() {
+        try {
+            List<String> rows = jdbc.query(
+                    "SELECT id FROM knowledge_base WHERE deleted = 0 ORDER BY CASE WHEN visibility='ORGANIZATION' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
+                    (rs, n) -> rs.getString("id"));
+            if (!rows.isEmpty() && rows.get(0) != null && !rows.get(0).isBlank()) return rows.get(0);
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private List<String> extractStringList(Object raw) {
@@ -561,15 +573,17 @@ public class KbChatService {
 
         List<Map<String, Object>> hits;
         boolean multiScope = prepared.targetKbIds.size() > 1 || !prepared.mentionDocumentIds.isEmpty();
+        int multiTopK = prepared.localOnly ? 4 : 6;
+        int singleTopK = prepared.localOnly ? 3 : 5;
         if (multiScope) {
             hits = prepared.localOnly
-                    ? rag.localHybridSearchMulti(retrievalQuery, 4, prepared.targetKbIds, prepared.mentionDocumentIds)
-                    : rag.hybridSearchWithRerankMulti(retrievalQuery, 4, prepared.targetKbIds, prepared.mentionDocumentIds,
+                    ? rag.localHybridSearchMulti(retrievalQuery, multiTopK, prepared.targetKbIds, prepared.mentionDocumentIds)
+                    : rag.hybridSearchWithRerankMulti(retrievalQuery, multiTopK, prepared.targetKbIds, prepared.mentionDocumentIds,
                             Reranker.RerankStrategy.HYBRID, DocumentSegmenter.StrategyType.CHAPTER);
         } else {
             hits = prepared.localOnly
-                    ? rag.localHybridSearch(retrievalQuery, 3, prepared.targetKbIds.get(0))
-                    : rag.hybridSearchWithRerank(retrievalQuery, 3, prepared.targetKbIds.get(0),
+                    ? rag.localHybridSearch(retrievalQuery, singleTopK, prepared.targetKbIds.get(0))
+                    : rag.hybridSearchWithRerank(retrievalQuery, singleTopK, prepared.targetKbIds.get(0),
                             Reranker.RerankStrategy.HYBRID, DocumentSegmenter.StrategyType.CHAPTER);
         }
         List<Map<String, Object>> sources = new ArrayList<>();

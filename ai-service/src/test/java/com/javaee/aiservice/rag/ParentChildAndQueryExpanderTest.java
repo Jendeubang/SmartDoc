@@ -142,4 +142,44 @@ class ParentChildAndQueryExpanderTest {
         kb.deleteSegment("doc-1", faqSegId);
         assertThat(kb.getDocumentSegments("doc-1")).hasSize(countBefore);
     }
+
+    @Test
+    void coalescesFrontmatterAndShortSopSectionsWithoutSplittingNumberedClauses() {
+        ParentChildSegmentStrategy strategy = new ParentChildSegmentStrategy();
+        String sop = """
+                ---
+                title: 邦邦技术有限公司不合格品控制程序
+                doc_no: BB-QC-002
+                version: V1.0
+                owner: 质量部
+                ---
+
+                # 不合格品控制程序
+
+                ## 1. 标识与隔离
+                发现不合格品立即贴红色标签，移入不合格品区，防止误用。批次性异常应追溯同批原材料、在制品和成品。
+
+                ## 2. 评审
+                由质量、生产、工程、采购等组成MRB，评审处置方式：返工、返修、让步接收、降级、报废、退货。
+
+                ## 3. 处置要求
+                3.1 返工/返修后必须重新检验并记录。
+                3.2 让步接收需客户或授权人批准，并明确期限和标识。
+                3.3 报废品应物理破坏或隔离，防止混入合格品。
+                3.4 批量或重复不合格应开CAPA，分析根本原因并验证措施。
+
+                ## 4. 记录
+                不合格品单、MRB记录、返工记录、报废单、CAPA报告由质量部保存。
+                """;
+
+        List<SegmentStrategy.Segment> children = strategy.segment("doc-qc-002", sop);
+        assertThat(children).isNotEmpty();
+        assertThat(children).extracting(SegmentStrategy.Segment::getParentId).containsOnly("doc-qc-002_parent_0");
+        assertThat(children.get(0).getParentTitle()).contains("不合格品控制程序");
+        assertThat(children.get(0).getParentContent())
+                .contains("红色标签")
+                .contains("MRB")
+                .contains("CAPA")
+                .contains("质量部保存");
+    }
 }

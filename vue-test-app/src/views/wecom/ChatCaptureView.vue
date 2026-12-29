@@ -289,7 +289,8 @@
           </el-form-item>
         </div>
         <el-form-item label="目标知识库">
-          <el-select v-model="importForm.targetKbId" filterable style="width:100%">
+          <el-select v-model="importForm.targetKbId" clearable filterable placeholder="留空自动按群名称新建专属知识库" style="width:100%">
+            <el-option label="自动按群名称新建专属知识库（推荐）" value="" />
             <el-option v-for="kb in kbs" :key="kb.id" :label="kb.name" :value="kb.id" />
           </el-select>
         </el-form-item>
@@ -322,7 +323,8 @@
         </div>
         <div class="two-col">
           <el-form-item label="目标知识库">
-            <el-select v-model="policyForm.targetKbId" filterable style="width:100%">
+            <el-select v-model="policyForm.targetKbId" clearable filterable placeholder="留空自动按群名称新建专属知识库" style="width:100%">
+              <el-option label="自动按群名称新建专属知识库（推荐）" value="" />
               <el-option v-for="kb in kbs" :key="kb.id" :label="kb.name" :value="kb.id" />
             </el-select>
           </el-form-item>
@@ -397,13 +399,13 @@ const archiveDetail = ref(null)
 
 const importDialog = ref(false)
 const importing = ref(false)
-const importForm = ref({ chatId: '', groupName: '', targetKbId: 'default', rawText: '', autoRefresh: true })
+const importForm = ref({ chatId: '', groupName: '', targetKbId: '', rawText: '', autoRefresh: true })
 
 const policyDialog = ref(false)
 const policyEditing = ref(false)
 const savingPolicy = ref(false)
 const policyForm = ref({
-  chatId: '', groupName: '', targetKbId: 'default', sensitivityLevel: 'INTERNAL',
+  chatId: '', groupName: '', targetKbId: '', sensitivityLevel: 'INTERNAL',
   captureMode: 'AUTO_SUMMARY', archiveDaily: true, archiveWeekly: true, archiveMonthly: true, enabled: true
 })
 
@@ -588,7 +590,7 @@ const quickRenameGroup = async row => {
     await chatCaptureApi.savePolicy({
       chatId: row.chatId,
       groupName: value.trim(),
-      targetKbId: existing?.targetKbId || row.targetKbId || 'default',
+      targetKbId: existing?.targetKbId || row.targetKbId || '',
       sensitivityLevel: existing?.sensitivityLevel || 'INTERNAL',
       captureMode: 'AUTO_SUMMARY',
       archiveDaily: existing ? existing.archiveDaily : true,
@@ -596,8 +598,8 @@ const quickRenameGroup = async row => {
       archiveMonthly: existing ? existing.archiveMonthly : true,
       enabled: existing ? existing.enabled : true
     })
-    ElMessage.success(`群名称已更新为「${value.trim()}」`)
-    await Promise.all([loadPolicies(), loadArchives(), loadCandidates()])
+    ElMessage.success(`群名称与专属知识库已同步更新为「${value.trim()}」`)
+    await Promise.all([loadKbs(), loadPolicies(), loadArchives(), loadCandidates()])
   } catch (_) { /* cancelled */ }
 }
 
@@ -612,7 +614,7 @@ const openImportDialog = () => {
   importForm.value = {
     chatId: archiveFilter.value.chatId || firstPolicy?.chatId || '',
     groupName: firstPolicy?.groupName || '企微工作群',
-    targetKbId: firstPolicy?.targetKbId || kbs.value[0]?.id || 'default',
+    targetKbId: firstPolicy?.targetKbId || '',
     rawText: '',
     autoRefresh: true
   }
@@ -658,7 +660,7 @@ const openPolicyDialog = row => {
     policyForm.value = {
       chatId: row.chatId,
       groupName: row.groupName,
-      targetKbId: row.targetKbId || 'default',
+      targetKbId: row.targetKbId || '',
       sensitivityLevel: row.sensitivityLevel || 'INTERNAL',
       captureMode: row.captureMode || 'AUTO_SUMMARY',
       archiveDaily: Boolean(row.archiveDaily),
@@ -671,7 +673,7 @@ const openPolicyDialog = row => {
     policyForm.value = {
       chatId: '',
       groupName: '',
-      targetKbId: kbs.value[0]?.id || 'default',
+      targetKbId: '',
       sensitivityLevel: 'INTERNAL',
       captureMode: 'AUTO_SUMMARY',
       archiveDaily: true,
@@ -690,9 +692,9 @@ const submitPolicy = async () => {
   savingPolicy.value = true
   try {
     await chatCaptureApi.savePolicy(policyForm.value)
-    ElMessage.success('群沉淀策略已保存')
+    ElMessage.success('群沉淀策略已保存（如未指定则已自动创建群专属知识库）')
     policyDialog.value = false
-    await loadPolicies()
+    await Promise.all([loadKbs(), loadPolicies()])
   } finally { savingPolicy.value = false }
 }
 
@@ -703,13 +705,17 @@ const removePolicy = async row => {
   await loadPolicies()
 }
 
+const loadKbs = async () => {
+  const kbRes = await kbApi.list().catch(() => ({ data: [] }))
+  kbs.value = kbRes.data || []
+}
+
 onMounted(async () => {
-  const [kbRes] = await Promise.all([
-    kbApi.list().catch(() => ({ data: [] })),
+  await Promise.all([
+    loadKbs(),
     loadPolicies(),
     loadArchives()
   ])
-  kbs.value = kbRes.data || []
 })
 </script>
 

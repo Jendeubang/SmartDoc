@@ -224,6 +224,17 @@ public class WeComBotService {
                 saveSession(wecomUserId, safeChatId, newConvId, activeKbId);
             }
             String markdown = formatMarkdownReply(answerPayload);
+            if (chatCaptureService != null && !"direct".equalsIgnoreCase(safeChatId)) {
+                try {
+                    chatCaptureService.recordBotReply(
+                            safeChatId,
+                            str(answerPayload.get("traceId")),
+                            wecomUserId,
+                            intent.payload(),
+                            markdown,
+                            str(answerPayload.get("provider")));
+                } catch (Exception ignored) { }
+            }
             out.put("status", "ok");
             out.put("knowledgeBaseId", activeKbId);
             out.put("traceId", answerPayload.get("traceId"));

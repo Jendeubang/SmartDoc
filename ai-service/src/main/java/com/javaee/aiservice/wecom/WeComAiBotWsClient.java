@@ -550,7 +550,13 @@ public class WeComAiBotWsClient {
                 }
             }
             if (text.length() > 0) {
-                chatCaptureService.recordIncomingWeComMessage(chatId, msgId, userId, msgType, text.toString());
+                String groupName = body.path("chatname").asText("").trim();
+                if (groupName.isEmpty()) groupName = body.path("chat_name").asText("").trim();
+                if (groupName.isEmpty()) groupName = body.path("group_name").asText("").trim();
+                if (groupName.isEmpty()) groupName = body.path("chat").path("name").asText("").trim();
+                chatCaptureService.recordIncomingWeComMessage(
+                        chatId, msgId, userId, msgType, text.toString(),
+                        groupName.isEmpty() ? null : groupName);
             }
         } catch (Exception ignored) { }
     }
