@@ -84,9 +84,9 @@ flowchart LR
 
 ## 快速启动
 
-### 新设备 / 答辩笔记本一键体检与环境安装（推荐先跑）
+### 新主机一键环境体检与依赖安装（推荐）
 
-在全新笔记本上部署演示前，可先运行环境体检脚本：自动检查硬件基线、WSL 2、Git、Docker / Compose、Ollama 本地模型、锁定的中间件镜像及 `.env` 强密钥与端口冲突，并支持对缺失或版本不合要求的组件**一键安装/升级**：
+在全新主机或演示环境部署前，可先运行环境体检脚本：自动检查硬件基线、WSL 2、Git、Docker / Compose、Ollama 本地模型、锁定的中间件镜像及 `.env` 强密钥与端口冲突，并支持对缺失或版本不合要求的组件**一键安装/升级**：
 
 **Windows PowerShell：**
 
@@ -97,7 +97,7 @@ flowchart LR
 # 2. 全自动：一键安装/升级缺失组件 + 自动生成 .env + 启动 SmartDoc
 .\deploy\setup-laptop.ps1 -AutoFix -StartAfterFix
 
-# 3. 只读体检：仅检查不修改（适合答辩前快速排查）
+# 3. 只读体检：仅检查不修改（适合上线前巡检与故障排查）
 .\deploy\setup-laptop.ps1 -CheckOnly
 
 # 4. 可选：同时检查/安装源码开发工具链（JDK 17、Node.js LTS、Maven）
@@ -147,24 +147,25 @@ SmartDoc/
 ├─ vue-test-app/        Vue 3 前端（26 个业务视图）
 ├─ init-db/             MySQL 初始化与增量迁移脚本
 ├─ deploy/              一键部署脚本与 Docker/Nginx 配置
-├─ docs/                架构、API、评测报告与答辩演示脚本
+├─ docs/                架构说明、API 概览、检索评测报告与安全测试文档
 ├─ evaluation/          评测题库、消融脚本与 JMeter 压测配置
 └─ .github/workflows/   CI/CD 工作流（ci.yml / cd.yml）
 ```
 
-## 测试、评测与答辩材料
+## 测试、评测与技术文档
 
-- **后端全量测试**：`./mvnw.cmd test`（覆盖 6 个模块、86 个测试类）
-- **前端测试与构建**：`Set-Location vue-test-app; npm test; npm run build`
-- **毕业设计定量评测报告**：[docs/THESIS_EVAL_REPORT.md](docs/THESIS_EVAL_REPORT.md)（含 26 题标准评测集 [thesis_bb_eval_26.json](evaluation/datasets/thesis_bb_eval_26.json) 与指标明细 [thesis_eval_metrics.csv](docs/thesis_eval_metrics.csv)）
-- **答辩现场演示脚本**：[docs/DEFENSE_DEMO_SCRIPT.md](docs/DEFENSE_DEMO_SCRIPT.md)
-- **架构与核心 E-R 模型**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **后端全量测试**：`./mvnw.cmd test`（覆盖 6 个模块、86 个测试类、262 项单元测试）
+- **前端测试与构建**：`Set-Location vue-test-app; npm test; npm run build`（含 14 项单元测试）
+- **RAG 检索与安全隔离评测报告**：[docs/THESIS_EVAL_REPORT.md](docs/THESIS_EVAL_REPORT.md)（含 26 题企业基准评测集 [thesis_bb_eval_26.json](evaluation/datasets/thesis_bb_eval_26.json) 与指标明细 [thesis_eval_metrics.csv](docs/thesis_eval_metrics.csv)）
+- **系统架构与核心数据模型**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **API 接口概览**：[docs/API.md](docs/API.md)
 - **安全回归测试说明**：[docs/SECURITY_REGRESSION_TESTING.md](docs/SECURITY_REGRESSION_TESTING.md)
 
-## 当前状态
+## 交付标准与生产部署建议
 
-项目已完成毕业设计与企业场景展示所需的全部核心闭环（组织权限隔离、受控文档管理、RAG 混合检索与重排、FAQ 0-Token 直出、盲区闭环、企微长连接沉淀、评测中心与监控巡检），并通过本地 Docker 全栈联调与自动化测试验证。如面向公网生产环境部署，建议额外配置独立域名、HTTPS、托管密钥与异地备份策略。
+SmartDoc 已完成企业知识库问答与治理核心闭环（组织权限隔离、受控文档全生命周期管理、RAG 混合检索与多信号重排、FAQ 零 Token 直出、知识盲区闭环、企业微信长连接自动沉淀、评测中心与运维可观测性），并通过全栈容器化联调、后端 6 模块 262 项单元测试、前端单测及 GitHub Actions CI/CD 流水线验证。
+
+面向企业内网或公网生产环境部署时，建议使用 `docker-compose.prod.yml` 并配套配置独立域名、HTTPS/TLS 证书、外部密钥托管（Vault / KMS）、定期备份恢复演练及容器资源配额策略。
 
 ## 许可证
 
