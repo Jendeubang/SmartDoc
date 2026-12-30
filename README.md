@@ -84,7 +84,36 @@ flowchart LR
 
 ## 快速启动
 
-### Docker Compose 一键部署（推荐）
+### 新设备 / 答辩笔记本一键体检与环境安装（推荐先跑）
+
+在全新笔记本上部署演示前，可先运行环境体检脚本：自动检查硬件基线、WSL 2、Git、Docker / Compose、Ollama 本地模型、锁定的中间件镜像及 `.env` 强密钥与端口冲突，并支持对缺失或版本不合要求的组件**一键安装/升级**：
+
+**Windows PowerShell：**
+
+```powershell
+# 1. 交互式：先输出体检表，发现缺失/旧版本后询问是否一键修复
+.\deploy\setup-laptop.ps1
+
+# 2. 全自动：一键安装/升级缺失组件 + 自动生成 .env + 启动 SmartDoc
+.\deploy\setup-laptop.ps1 -AutoFix -StartAfterFix
+
+# 3. 只读体检：仅检查不修改（适合答辩前快速排查）
+.\deploy\setup-laptop.ps1 -CheckOnly
+
+# 4. 可选：同时检查/安装源码开发工具链（JDK 17、Node.js LTS、Maven）
+.\deploy\setup-laptop.ps1 -IncludeDevTools -CheckOnly
+```
+
+> 也可以直接双击资源管理器中的 `deploy\setup-laptop.bat` 运行交互式体检与修复。
+
+**macOS / Linux：**
+
+```bash
+chmod +x deploy/setup-laptop.sh
+./deploy/setup-laptop.sh --auto-fix --start
+```
+
+### Docker Compose 一键部署（环境就绪后）
 
 只需安装 Docker Desktop（建议至少 4 核 8 GB 内存）：
 

@@ -79,6 +79,7 @@
 
 ## 四、答辩前应急兜底清单
 
+- [ ] 新笔记本首次部署前先运行 `.\deploy\setup-laptop.ps1 -CheckOnly`（如需自动安装/升级缺失环境则跑 `.\deploy\setup-laptop.ps1 -AutoFix -StartAfterFix`）。
 - [ ] 提前确认 `docker ps` 全部 10 个容器为 `(healthy)`。
 - [ ] 提前用 `admin` 和 `prod_demo` 各登录一次并预热 1 条问答，避免现场冷启动延迟。
 - [ ] 如现场网络不稳定无法访问云端模型：切换知识库密级至本地 Ollama 或展示已录制好的 1080p 演示视频 + [THESIS_EVAL_REPORT.md](THESIS_EVAL_REPORT.md) 实测截图兜底。
