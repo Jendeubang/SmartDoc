@@ -121,6 +121,7 @@ import { useBranding } from '../../utils/branding'
 const branding = useBranding()
 
 const primaryNavItems = [
+  { key: 'workbench', label: '智能问答', icon: 'ChatDotRound' },
   { key: 'knowledge', label: '知识库', icon: 'FolderOpened' },
   { key: 'governance', label: '文档治理', icon: 'Stamp' },
   { key: 'chatCapture', label: '群聊沉淀', icon: 'ChatLineSquare' },
