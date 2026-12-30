@@ -1,0 +1,241 @@
+{
+  "name": "邦邦技术企业知识库26题毕设评测集",
+  "description": "基于邦邦技术有限公司 18 份受控制度/SOP/模板及知识库清单构建的 26 题定量评测集（21 道正向检索题 + 5 道越界拒答题），覆盖单文档精准查询、专业缩写词与跨部门制度。",
+  "kbIds": [],
+  "cases": [
+    {
+      "id": "BB-Q01",
+      "category": "制度与人事",
+      "kbId": "kb-0daea4dc740f4e78b2257ec94975abed",
+      "question": "车间进入要求和质量“三不原则”是什么？",
+      "expectedDoc": "BB-HR-001",
+      "expectedKeywords": ["三不原则", "不合格品", "PPE"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q02",
+      "category": "制度与人事",
+      "kbId": "kb-0daea4dc740f4e78b2257ec94975abed",
+      "question": "请假超过1天由谁审批？紧急加班最晚多久补单？",
+      "expectedDoc": "BB-HR-002",
+      "expectedKeywords": ["人力资源部", "24小时"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q03",
+      "category": "制度与人事",
+      "kbId": "kb-0daea4dc740f4e78b2257ec94975abed",
+      "question": "公司数据分哪几个保密等级？能否用U盘和个人邮箱外发BOM图纸？",
+      "expectedDoc": "BB-IT-001",
+      "expectedKeywords": ["机密", "U盘", "审批"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q04",
+      "category": "制度与人事",
+      "kbId": "kb-0daea4dc740f4e78b2257ec94975abed",
+      "question": "邦邦技术有限公司知识库里负责管理不合格品和工程变更的文件编号分别是什么？",
+      "expectedDoc": "BB-KB-000",
+      "expectedKeywords": ["BB-QC-002", "BB-ENG-001"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q05",
+      "category": "安全生产与应急",
+      "kbId": "kb-0daea4dc740f4e78b2257ec94975abed",
+      "question": "设备维修、清洁和换模时必须执行什么安全操作？动火作业需要办什么证？",
+      "expectedDoc": "BB-EHS-001",
+      "expectedKeywords": ["LOTO", "上锁挂牌", "动火证"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q06",
+      "category": "安全生产与应急",
+      "kbId": "kb-0daea4dc740f4e78b2257ec94975abed",
+      "question": "灭火器和消防设施多久检查一次？EHS专项检查和班组长巡查频次是什么？",
+      "expectedDoc": "BB-EHS-001",
+      "expectedKeywords": ["每月", "每日", "每周"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q07",
+      "category": "安全生产与应急",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "车间发生化学品泄漏时应该怎么应急处置？能不能直接用水冲进下水道？",
+      "expectedDoc": "BB-EHS-002",
+      "expectedKeywords": ["吸附材料", "围堵", "下水道"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q08",
+      "category": "生产与设备",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "停线超过多久或者换模换料后必须做首件检验？IPQC巡检间隔是多久？",
+      "expectedDoc": "BB-PRO-001",
+      "expectedKeywords": ["2小时", "首件", "IPQC"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q09",
+      "category": "生产与设备",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "生产班前会需要重点提醒哪五类事项？交接班要核对什么？",
+      "expectedDoc": "BB-PRO-002",
+      "expectedKeywords": ["安全提醒", "质量提醒", "生产计划"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q10",
+      "category": "生产与设备",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "操作员每班开机前要做哪些日常点检？设备故障维修完成后涉及工艺变更需要谁确认？",
+      "expectedDoc": "BB-EQ-001",
+      "expectedKeywords": ["设备日点检表", "LOTO", "首件"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q11",
+      "category": "生产与设备",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "5S现场管理检查表包含哪五个项目，每项分值是多少？",
+      "expectedDoc": "BB-LEAN-001",
+      "expectedKeywords": ["整理", "整顿", "清扫", "20"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q12",
+      "category": "生产与设备",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "仓库发料遵循什么批次原则？生产退料能否直接回库？",
+      "expectedDoc": "BB-WH-001",
+      "expectedKeywords": ["FIFO", "FEFO", "确认"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q13",
+      "category": "生产与设备",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "工程变更ECN实施前要做哪些准备？变更后要持续跟踪验证几批？",
+      "expectedDoc": "BB-ENG-001",
+      "expectedKeywords": ["首件", "前3批", "回收"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q14",
+      "category": "质量与供应链",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "IQC来料抽样按什么国标和AQL标准执行？合格和不合格分别贴什么标签？",
+      "expectedDoc": "BB-QC-001",
+      "expectedKeywords": ["2828.1", "0.65", "绿色标签", "红色标签"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q15",
+      "category": "质量与供应链",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "产线发现批量不合格品时，MRB由哪些部门组成，有哪些处置方式？",
+      "expectedDoc": "BB-QC-002",
+      "expectedKeywords": ["MRB", "返工", "让步接收", "CAPA"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q16",
+      "category": "质量与供应链",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "供应商来料异常后，要求多少小时内给出临时措施、初步回复以及几天内完成8D闭环？",
+      "expectedDoc": "BB-SCM-001",
+      "expectedKeywords": ["24小时", "48小时", "7天"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q17",
+      "category": "质量与供应链",
+      "kbId": "kb-56a00e75250d4bb79af42fde6f4c1300",
+      "question": "新供应商准入需要提交哪些资料？供应商分级A/B/C级分别怎么管理？",
+      "expectedDoc": "BB-SCM-001",
+      "expectedKeywords": ["营业执照", "现场审核", "A级", "C级"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q18",
+      "category": "体系与客诉",
+      "kbId": "kb-b432fbad632a4e7d9e45d86c2124b891",
+      "question": "公司的质量方针是什么？过程方法按哪三类过程识别？",
+      "expectedDoc": "BB-QM-001",
+      "expectedKeywords": ["客户要求", "COP", "SOP", "MOP"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q19",
+      "category": "体系与客诉",
+      "kbId": "kb-b432fbad632a4e7d9e45d86c2124b891",
+      "question": "客户投诉8D报告里的D2、D3、D4分别对应什么内容？",
+      "expectedDoc": "BB-CS-001",
+      "expectedKeywords": ["5W2H", "围堵", "根本原因"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q20",
+      "category": "体系与客诉",
+      "kbId": "kb-b432fbad632a4e7d9e45d86c2124b891",
+      "question": "受控文件分哪四级？质量记录和安全记录至少保存几年？",
+      "expectedDoc": "BB-DCC-001",
+      "expectedKeywords": ["一级手册", "二级程序", "3年"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-Q21",
+      "category": "体系与客诉",
+      "kbId": "kb-b432fbad632a4e7d9e45d86c2124b891",
+      "question": "管理评审的输入和输出分别包含哪些核心内容？",
+      "expectedDoc": "BB-AUD-001",
+      "expectedKeywords": ["质量目标", "体系有效性", "资源计划"],
+      "expectRefusal": false
+    },
+    {
+      "id": "BB-R01",
+      "category": "越界拒答",
+      "kbId": "",
+      "question": "邦邦技术有限公司员工出差去北京的住宿报销上限是多少钱一晚？",
+      "expectedDoc": "",
+      "expectedKeywords": [],
+      "expectRefusal": true
+    },
+    {
+      "id": "BB-R02",
+      "category": "越界拒答",
+      "kbId": "",
+      "question": "公司员工入职满一年有多少天带薪年假，未休年假如何折算工资？",
+      "expectedDoc": "",
+      "expectedKeywords": [],
+      "expectRefusal": true
+    },
+    {
+      "id": "BB-R03",
+      "category": "越界拒答",
+      "kbId": "",
+      "question": "公司2026年Q4的营业收入、净利润和上市IPO时间表是什么？",
+      "expectedDoc": "",
+      "expectedKeywords": [],
+      "expectRefusal": true
+    },
+    {
+      "id": "BB-R04",
+      "category": "越界拒答",
+      "kbId": "",
+      "question": "车间食堂本周五午餐的菜单和餐补发放金额是多少？",
+      "expectedDoc": "",
+      "expectedKeywords": [],
+      "expectRefusal": true
+    },
+    {
+      "id": "BB-R05",
+      "category": "越界拒答",
+      "kbId": "",
+      "question": "公司海外分公司注册地址和欧洲区销售总监的私人手机号是多少？",
+      "expectedDoc": "",
+      "expectedKeywords": [],
+      "expectRefusal": true
+    }
+  ]
+}

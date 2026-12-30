@@ -1,4 +1,11 @@
-﻿"Strategy","Queries","RecallAt3","AvgLatencyMs","ParentExpandedHits","PromptTokens"
-"FIXED_LENGTH","5","100%","211.8","0","RAG上下文"
-"PARENT_CHILD","5","100%","252.8","10","RAG上下文"
-"FAQ_DIRECT_HIT (0 Token)","1","100.0%","118","0","0 (零幻觉直出)"
+﻿experiment,strategy,scope,cases,hit_at_1_pct,hit_at_3_pct,hit_at_5_pct,mrr_at_5,keyword_coverage_pct,refusal_accuracy_pct,pass_rate_pct,avg_latency_ms,p95_latency_ms,notes
+eval_center,lexical_bm25,all_active_kbs,26,,,,100.00,100.00,96.15,4.0,,missed BB-Q04 (semantic index query)
+eval_center,hybrid_vec_bm25,all_active_kbs,26,,,,100.00,0.00,80.77,175.0,,topScore 0.705-0.842 > static 0.45 threshold
+within_kb_ablation,vector_only,target_kb_21,21,95.24,100.00,100.00,0.976,100.00,,,189.0,279,DashScope text-embedding-v4 HNSW
+within_kb_ablation,hybrid_rrf,target_kb_21,21,100.00,100.00,100.00,1.000,100.00,,,199.1,330,Vector + BM25 + RRF
+within_kb_ablation,hybrid_5signal_rerank,target_kb_21,21,100.00,100.00,100.00,1.000,100.00,,,178.5,258,RRF + BuiltinSignalReranker (0 extra API cost)
+cross_kb_merge,vector_only,3_enterprise_kbs,21,95.24,100.00,100.00,0.968,100.00,,,579.9,733,global cosine scale 0-1
+cross_kb_merge,hybrid_rrf_unnorm,3_enterprise_kbs,21,47.62,100.00,100.00,0.722,100.00,,,610.4,1114,per-KB RRF tie at 0.01639
+cross_kb_merge,hybrid_rerank_unnorm,3_enterprise_kbs,21,47.62,100.00,100.00,0.722,100.00,,,525.5,618,per-KB RRF tie at 0.01639
+faq_direct_hit,faq_0_token,5_pos_2_neg,7,100.00,,,100.00,100.00,100.00,49.6,53,5/5 direct-hit (47-53ms); 2/2 negative blocked
+permission_isolation,admin_vs_prod_demo,4_contrast_cases,4,100.00,,,100.00,100.00,100.00,,,0/2 executive KB leaks for prod_demo
