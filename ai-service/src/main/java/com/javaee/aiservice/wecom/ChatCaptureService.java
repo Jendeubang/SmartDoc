@@ -1157,7 +1157,7 @@ public class ChatCaptureService {
             jdbc.update("""
                     UPDATE document d
                     INNER JOIN chat_capture_archive a ON a.document_id = d.id
-                    SET d.knowledge_base_id = ?
+                    SET d.knowledge_base_id = ?, d.title = a.title
                     WHERE a.chat_id = ?
                     """, targetKbId, chatId);
             jdbc.update("""
