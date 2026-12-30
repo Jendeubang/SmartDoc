@@ -350,8 +350,8 @@
               </div>
             </el-tab-pane>
 
-            <!-- Item 12: 轻量级知识图谱（Lightweight GraphRAG，MySQL两表 + SVG 交互可视化） -->
-            <el-tab-pane :label="`🕸️ 知识图谱 (${graphData.entityCount || 0})`" name="graph">
+            <!-- Item 12: 轻量级知识图谱（Lightweight GraphRAG，MySQL两表 + SVG 三栏语义交互可视化） -->
+            <el-tab-pane :label="`知识图谱 (${graphData.entityCount || 0})`" name="graph">
               <div class="section-heading">
                 <div>
                   <h2>知识图谱</h2>
@@ -367,9 +367,10 @@
                 <span><i class="dot policy"></i>制度/规范 (POLICY)</span>
                 <span><i class="dot role"></i>角色 (ROLE)</span>
                 <span><i class="dot system"></i>系统/平台 (SYSTEM)</span>
-                <span><i class="dot concept"></i>概念 (CONCEPT)</span>
+                <span><i class="dot concept"></i>核心主题 (CONCEPT)</span>
                 <span style="margin-left:auto;color:#526a7e">共 <b>{{ graphData.entityCount || 0 }}</b> 个实体 · <b>{{ graphData.relationCount || 0 }}</b> 条关系</span>
               </div>
+              <div class="graph-tip">悬停或点击任意节点可高亮关联网络，并联动筛选下方关系依据表。</div>
 
               <div v-if="!(graphData.nodes || []).length" class="chunk-empty">
                 当前知识库尚未构建知识图谱，点击右上角「抽取并构建图谱」即可自动从全部文档中提取实体与关系网络。
@@ -377,35 +378,58 @@
 
               <template v-else>
                 <div class="graph-canvas-wrap">
-                  <svg class="graph-svg" viewBox="0 0 920 430" role="img" aria-label="知识图谱可视化">
-                    <defs>
-                      <marker id="arrow-edge" viewBox="0 0 10 10" refX="22" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#9eb6c7" />
-                      </marker>
-                      <marker id="arrow-edge-active" viewBox="0 0 10 10" refX="22" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#0e74b8" />
-                      </marker>
-                    </defs>
-                    <g v-for="e in graphLayout.edges" :key="e.id">
-                      <line
-                        :x1="e.x1" :y1="e.y1" :x2="e.x2" :y2="e.y2"
-                        :stroke="isEdgeHighlighted(e) ? '#0e74b8' : '#cce0ec'"
-                        :stroke-width="isEdgeHighlighted(e) ? 2.2 : 1.2"
-                        :marker-end="isEdgeHighlighted(e) ? 'url(#arrow-edge-active)' : 'url(#arrow-edge)'"
+                  <svg class="graph-svg" :viewBox="`0 0 960 ${graphLayout.height}`" :style="{ height: `${graphLayout.height}px` }" role="img" aria-label="知识图谱可视化">
+                    <text x="160" y="28" class="col-header">制度与规范</text>
+                    <text x="480" y="28" class="col-header">部门与角色</text>
+                    <text x="800" y="28" class="col-header">核心主题与系统</text>
+
+                    <g v-for="e in graphLayout.edges" :key="e.id" :style="{ opacity: edgeOpacity(e) }">
+                      <path
+                        :d="e.path"
+                        fill="none"
+                        :stroke="isEdgeHighlighted(e) ? '#0e74b8' : '#c0d8e8'"
+                        :stroke-width="isEdgeHighlighted(e) ? 2.2 : 1.25"
+                        stroke-linecap="round"
                       />
-                      <text :x="(e.x1 + e.x2) / 2" :y="(e.y1 + e.y2) / 2 - 4" class="edge-label" :class="{ active: isEdgeHighlighted(e) }">
-                        {{ e.relation }}
-                      </text>
                     </g>
+
                     <g
                       v-for="n in graphLayout.nodes"
                       :key="n.name"
                       class="graph-node"
-                      :class="{ selected: selectedGraphNode === n.name }"
+                      :class="{ selected: activeGraphNode === n.name }"
+                      :style="{ opacity: nodeOpacity(n) }"
+                      @mouseenter="hoveredGraphNode = n.name"
+                      @mouseleave="hoveredGraphNode = ''"
                       @click="selectedGraphNode = selectedGraphNode === n.name ? '' : n.name"
                     >
-                      <circle :cx="n.x" :cy="n.y" :r="n.r" :fill="nodeColor(n.entityType)" :stroke="selectedGraphNode === n.name ? '#102a43' : '#fff'" stroke-width="2" />
-                      <text :x="n.x" :y="n.y + n.r + 14" class="node-label">{{ n.shortName }}</text>
+                      <title>{{ n.name }} ({{ n.entityType }})</title>
+                      <rect
+                        :x="n.x - n.w / 2"
+                        :y="n.y - 16"
+                        :width="n.w"
+                        height="32"
+                        rx="16"
+                        :fill="activeGraphNode === n.name ? '#edf7fc' : '#ffffff'"
+                        :stroke="activeGraphNode === n.name ? '#0e74b8' : nodeColor(n.entityType)"
+                        :stroke-width="activeGraphNode === n.name ? 2.2 : 1.4"
+                      />
+                      <circle :cx="n.x - n.w / 2 + 15" :cy="n.y" r="4.8" :fill="nodeColor(n.entityType)" />
+                      <text :x="n.x + 6" :y="n.y + 4" class="node-label">{{ n.shortName }}</text>
+                    </g>
+
+                    <g v-for="e in graphLayout.activeEdges" :key="`lbl-${e.id}`" pointer-events="none">
+                      <rect
+                        :x="e.mx - 28"
+                        :y="e.my - 10"
+                        width="56"
+                        height="20"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#0e74b8"
+                        stroke-width="1"
+                      />
+                      <text :x="e.mx" :y="e.my + 4" class="edge-label active">{{ e.relation }}</text>
                     </g>
                   </svg>
                 </div>
@@ -416,11 +440,11 @@
                 </div>
 
                 <el-table :data="filteredGraphEdges" size="small" max-height="260" style="margin-top:12px">
-                  <el-table-column prop="source" label="源实体" width="160" />
-                  <el-table-column label="关系" width="110">
+                  <el-table-column prop="source" label="源实体" width="180" show-overflow-tooltip />
+                  <el-table-column label="关系" width="105">
                     <template #default="{ row }"><el-tag size="small" type="success">{{ row.relation }}</el-tag></template>
                   </el-table-column>
-                  <el-table-column prop="target" label="目标实体" width="170" />
+                  <el-table-column prop="target" label="目标实体" width="160" show-overflow-tooltip />
                   <el-table-column prop="evidence" label="原文依据摘录" min-width="260" show-overflow-tooltip />
                 </el-table>
               </template>
@@ -862,52 +886,110 @@ const graphData = ref({ entityCount: 0, relationCount: 0, nodes: [], edges: [] }
 const buildingGraph = ref(false)
 const graphKeyword = ref('')
 const selectedGraphNode = ref('')
+const hoveredGraphNode = ref('')
+const activeGraphNode = computed(() => selectedGraphNode.value || hoveredGraphNode.value)
 
 const nodeColor = type => ({
   DEPT: '#0e74b8',
   POLICY: '#8879a4',
   ROLE: '#c88b4b',
   SYSTEM: '#06b6d4',
-  CONCEPT: '#647f94'
-}[type] || '#647f94')
+  CONCEPT: '#526a7e'
+}[type] || '#526a7e')
+
+const estimatePillWidth = text => {
+  const len = [...(text || '')].reduce((s, ch) => s + (ch.charCodeAt(0) > 127 ? 12.2 : 7.4), 0)
+  return Math.max(92, Math.min(220, Math.round(len + 36)))
+}
 
 const graphLayout = computed(() => {
   const kw = graphKeyword.value.trim().toLowerCase()
   const rawNodes = (graphData.value.nodes || [])
     .filter(n => !kw || (n.name || '').toLowerCase().includes(kw))
-    .slice(0, 32)
-  const cx = 460, cy = 215
+    .slice(0, 36)
+
+  const colPolicy = rawNodes.filter(n => n.entityType === 'POLICY')
+  const colActors = rawNodes.filter(n => n.entityType === 'DEPT' || n.entityType === 'ROLE')
+  const colTopics = rawNodes.filter(n => !['POLICY', 'DEPT', 'ROLE'].includes(n.entityType))
+  const cols = [
+    { x: 160, items: colPolicy },
+    { x: 480, items: colActors },
+    { x: 800, items: colTopics }
+  ]
+  const maxRows = Math.max(1, colPolicy.length, colActors.length, colTopics.length)
+  const height = Math.max(380, maxRows * 50 + 76)
+  const topY = 62
+  const usableH = height - topY - 26
+
   const placed = []
   const posMap = new Map()
-  rawNodes.forEach((n, idx) => {
-    const ring = idx < 10 ? 0 : 1
-    const ringCount = ring === 0 ? Math.min(10, rawNodes.length) : Math.max(1, rawNodes.length - 10)
-    const ringIdx = ring === 0 ? idx : idx - 10
-    const angle = (Math.PI * 2 * ringIdx) / ringCount - Math.PI / 2
-    const rx = ring === 0 ? 155 : 340
-    const ry = ring === 0 ? 105 : 175
-    const x = Math.round(cx + Math.cos(angle) * rx)
-    const y = Math.round(cy + Math.sin(angle) * ry)
-    const r = Math.min(20, 11 + Math.min(9, Number(n.weight || 1) * 2))
-    const shortName = (n.name || '').length > 9 ? `${n.name.slice(0, 8)}…` : (n.name || '')
-    const item = { ...n, x, y, r, shortName }
-    placed.push(item)
-    posMap.set(n.name, item)
+  cols.forEach((col, colIdx) => {
+    const count = col.items.length
+    col.items.forEach((n, idx) => {
+      const y = count === 1
+        ? Math.round(topY + usableH / 2)
+        : Math.round(topY + (idx * usableH) / (count - 1))
+      const rawName = n.name || ''
+      const shortName = rawName.length > 13 ? `${rawName.slice(0, 12)}…` : rawName
+      const w = estimatePillWidth(shortName)
+      const item = { ...n, col: colIdx, x: col.x, y, w, shortName }
+      placed.push(item)
+      posMap.set(n.name, item)
+    })
   })
+
   const edges = (graphData.value.edges || [])
     .filter(e => posMap.has(e.source) && posMap.has(e.target))
-    .slice(0, 48)
+    .slice(0, 90)
     .map(e => {
       const a = posMap.get(e.source)
       const b = posMap.get(e.target)
-      return { ...e, x1: a.x, y1: a.y, x2: b.x, y2: b.y }
+      let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y, path = '', mx = 0, my = 0
+      if (a.col < b.col) {
+        x1 = a.x + a.w / 2
+        x2 = b.x - b.w / 2
+        const dx = Math.max(48, (x2 - x1) * 0.45)
+        path = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
+        mx = Math.round((x1 + x2) / 2)
+        my = Math.round((y1 + y2) / 2)
+      } else if (a.col > b.col) {
+        x1 = a.x - a.w / 2
+        x2 = b.x + b.w / 2
+        const dx = Math.max(48, (x1 - x2) * 0.45)
+        path = `M ${x1} ${y1} C ${x1 - dx} ${y1}, ${x2 + dx} ${y2}, ${x2} ${y2}`
+        mx = Math.round((x1 + x2) / 2)
+        my = Math.round((y1 + y2) / 2)
+      } else {
+        const side = a.col === 2 ? -1 : 1
+        x1 = a.x + side * (a.w / 2)
+        x2 = b.x + side * (b.w / 2)
+        const bend = side * 46
+        path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 + bend} ${y2}, ${x2} ${y2}`
+        mx = Math.round((x1 + x2) / 2 + bend * 0.7)
+        my = Math.round((y1 + y2) / 2)
+      }
+      return { ...e, x1, y1, x2, y2, path, mx, my }
     })
-  return { nodes: placed, edges }
+
+  const focus = activeGraphNode.value
+  const activeEdges = focus ? edges.filter(e => e.source === focus || e.target === focus) : []
+  return { height, nodes: placed, edges, activeEdges }
+})
+
+const connectedNeighbors = computed(() => {
+  const focus = activeGraphNode.value
+  if (!focus) return new Set()
+  const set = new Set([focus])
+  for (const e of (graphLayout.value.edges || [])) {
+    if (e.source === focus) set.add(e.target)
+    if (e.target === focus) set.add(e.source)
+  }
+  return set
 })
 
 const filteredGraphEdges = computed(() => {
   const kw = graphKeyword.value.trim().toLowerCase()
-  const focus = selectedGraphNode.value
+  const focus = activeGraphNode.value
   return (graphData.value.edges || []).filter(e => {
     if (focus && e.source !== focus && e.target !== focus) return false
     if (kw) {
@@ -918,8 +1000,16 @@ const filteredGraphEdges = computed(() => {
 })
 
 const isEdgeHighlighted = e => {
-  if (!selectedGraphNode.value) return false
-  return e.source === selectedGraphNode.value || e.target === selectedGraphNode.value
+  const focus = activeGraphNode.value
+  return Boolean(focus) && (e.source === focus || e.target === focus)
+}
+const edgeOpacity = e => {
+  if (!activeGraphNode.value) return 0.72
+  return isEdgeHighlighted(e) ? 1 : 0.12
+}
+const nodeOpacity = n => {
+  if (!activeGraphNode.value) return 1
+  return connectedNeighbors.value.has(n.name) ? 1 : 0.22
 }
 
 const labels = { draft: '草稿', in_review: '待审核', published: '已发布', expired: '已过期', superseded: '已被替代', archived: '已归档' }
@@ -1718,12 +1808,14 @@ const buildKnowledgeGraph = async () => {
 .graph-legend .dot.role { background: #c88b4b; }
 .graph-legend .dot.system { background: #4e83a6; }
 .graph-legend .dot.concept { background: #526a7e; }
-.graph-canvas-wrap { border: 1px solid #cce6f4; border-radius: 12px; background: radial-gradient(circle at 50% 50%, #fbfdf9, #e9f5fc); overflow: hidden; }
-.graph-svg { width: 100%; height: 420px; display: block; }
-.graph-node { cursor: pointer; }
-.graph-node:hover circle { filter: brightness(0.92); }
-.node-label { font-size: 11px; fill: #1d3b55; text-anchor: middle; font-weight: 500; user-select: none; }
-.edge-label { font-size: 10px; fill: #526a7e; text-anchor: middle; user-select: none; }
+.graph-canvas-wrap { border: 1px solid #cce6f4; border-radius: 12px; background: linear-gradient(180deg, #fafdff, #eef7fc); overflow: auto; padding: 6px 8px; }
+.graph-svg { width: 100%; min-width: 780px; display: block; }
+.col-header { font-size: 12.5px; font-weight: 700; fill: #355873; text-anchor: middle; letter-spacing: 0.5px; user-select: none; }
+.graph-tip { font-size: 12px; color: #6c8396; margin: -4px 0 10px; }
+.graph-node { cursor: pointer; transition: opacity 0.18s ease; }
+.graph-node:hover rect { filter: drop-shadow(0 2px 6px rgba(14, 116, 184, 0.2)); }
+.node-label { font-size: 12px; fill: #1d3b55; text-anchor: middle; font-weight: 500; user-select: none; }
+.edge-label { font-size: 10.5px; fill: #526a7e; text-anchor: middle; user-select: none; }
 .edge-label.active { fill: #0d4772; font-weight: 700; }
 .selected-node-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 6px 12px; border-radius: 8px; background: #e9f5fc; color: #1d3b55; font-size: 12.5px; }
 .folder-docs-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }

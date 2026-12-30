@@ -47,4 +47,38 @@ class GraphRagServiceTest {
         assertThat(ctx.triples()).anyMatch(t -> "总裁办".equals(t.get("target")) && Integer.valueOf(2).equals(t.get("hop")));
         assertThat(ctx.formattedBlock()).contains("生产部").contains("总裁办");
     }
+
+    @Test
+    void extractsCleanYamlAndPolicyRelationsWithoutFragmentNoise() {
+        String doc = """
+                ---
+                title: 邦邦技术有限公司考勤与休假管理制度
+                doc_no: BB-HR-002
+                version: V1.0
+                owner: 人力资源部
+                keywords: [考勤, 请假, 加班, 调休, 迟到, 制造业排班]
+                doc_type: 制度
+                ---
+
+                # 考勤与休假管理制度
+
+                ## 2. 打卡与异常
+                2.2 迟到、早退、漏打卡应在当日内提交《考勤异常说明》，经直属主管确认。
+
+                ## 4. 审批权限
+                请假≤4小时由班组长批准；≤1天由部门主管批准；>1天由部门负责人和人力资源部审批。
+
+                ## 6. 记录
+                考勤记录、请假单、加班申请单由人力资源部按月归档。
+                """;
+
+        List<GraphRagService.ExtractedTriple> triples = service.extractTriplesFromText("doc-hr2", "BB-HR-002 考勤与休假管理制度", doc);
+
+        assertThat(triples).anyMatch(t -> "考勤与休假管理制度".equals(t.source()) && "归口部门".equals(t.relation()) && "人力资源部".equals(t.target()));
+        assertThat(triples).anyMatch(t -> "考勤与休假管理制度".equals(t.source()) && "审批节点".equals(t.relation()) && "部门负责人".equals(t.target()));
+        assertThat(triples).anyMatch(t -> "考勤与休假管理制度".equals(t.source()) && "记录保存".equals(t.relation()) && "人力资源部".equals(t.target()));
+        assertThat(triples).anyMatch(t -> "考勤与休假管理制度".equals(t.source()) && "核心主题".equals(t.relation()));
+        assertThat(triples).noneMatch(t -> "包含章节".equals(t.relation()));
+        assertThat(triples).noneMatch(t -> t.source().contains("经直属") || "制度".equals(t.target()));
+    }
 }
