@@ -293,7 +293,7 @@
             </el-tab-pane>
 
             <!-- Item 5: 检索命中测试台 (Hit Testing) -->
-            <el-tab-pane label="🎯 命中测试台" name="hittest">
+            <el-tab-pane label="命中测试台" name="hittest">
               <div class="section-heading">
                 <div>
                   <h2>检索命中测试</h2>
