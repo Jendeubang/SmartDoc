@@ -103,4 +103,72 @@ class WeComBotAndIntentTest {
         assertThat(ok.delivered()).isTrue();
         assertThat(ok.errcode()).isZero();
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void botDefaultsToAllAuthorizedKbsForRagWithoutLockingSingleKb() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(contains("SELECT id, role, status FROM `user`"), any(RowMapper.class), eq("YeZhenBang")))
+                .thenAnswer(inv -> {
+                    RowMapper<?> rm = inv.getArgument(1);
+                    java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
+                    when(rs.getLong("id")).thenReturn(13L);
+                    when(rs.getString("role")).thenReturn("user");
+                    when(rs.getInt("status")).thenReturn(1);
+                    return List.of(rm.mapRow(rs, 0));
+                });
+        when(jdbc.query(contains("SELECT knowledge_base_id FROM wecom_bot_session"), any(RowMapper.class), eq("YeZhenBang"), eq("grp-test")))
+                .thenReturn(List.of());
+        when(jdbc.query(contains("SELECT conversation_id FROM wecom_bot_session"), any(RowMapper.class), eq("YeZhenBang"), eq("grp-test")))
+                .thenReturn(List.of());
+
+        WeComMessageSender sender = mock(WeComMessageSender.class);
+        KbChatService kbChat = mock(KbChatService.class);
+        DocumentServiceClient docClient = mock(DocumentServiceClient.class);
+        when(docClient.runAsUser(eq(13L), eq("user"), any(java.util.function.Supplier.class)))
+                .thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(2)).get());
+
+        java.util.concurrent.atomic.AtomicReference<Map<String, Object>> captured = new java.util.concurrent.atomic.AtomicReference<>();
+        when(kbChat.askWithStream(any(), eq(13L), any())).thenAnswer(inv -> {
+            captured.set(inv.getArgument(0));
+            return Map.of(
+                    "answer", "根据《BB-PRO-001》：开班、换模、换料等 8 种情况须做首件检验。",
+                    "conversationId", "conv-1",
+                    "traceId", "t-1",
+                    "provider", "faq-direct"
+            );
+        });
+
+        WeComBotService bot = new WeComBotService(jdbc, null, new WeComIntentRouter(), sender, kbChat, docClient);
+        Map<String, Object> result = bot.processMessage("YeZhenBang", "grp-test", "首件检验的触发条件有哪些", null, false);
+
+        assertThat(captured.get()).containsEntry("knowledgeBaseId", WeComBotService.ALL_KB_SCOPE);
+        assertThat(result).containsEntry("knowledgeBaseId", WeComBotService.ALL_KB_SCOPE);
+        assertThat(result).containsEntry("provider", "faq-direct");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void botAllowsSwitchingBackToAllAuthorizedKbsViaKbAllCommand() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(contains("SELECT id, role, status FROM `user`"), any(RowMapper.class), eq("YeZhenBang")))
+                .thenAnswer(inv -> {
+                    RowMapper<?> rm = inv.getArgument(1);
+                    java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
+                    when(rs.getLong("id")).thenReturn(13L);
+                    when(rs.getString("role")).thenReturn("user");
+                    when(rs.getInt("status")).thenReturn(1);
+                    return List.of(rm.mapRow(rs, 0));
+                });
+
+        WeComMessageSender sender = mock(WeComMessageSender.class);
+        KbChatService kbChat = mock(KbChatService.class);
+        DocumentServiceClient docClient = mock(DocumentServiceClient.class);
+
+        WeComBotService bot = new WeComBotService(jdbc, null, new WeComIntentRouter(), sender, kbChat, docClient);
+        Map<String, Object> result = bot.processMessage("YeZhenBang", "grp-test", "/kb all", null, false);
+
+        assertThat(String.valueOf(result.get("reply"))).contains("联合检索");
+        verify(jdbc).update(contains("wecom_bot_session"), eq("YeZhenBang"), eq("grp-test"), eq(null), eq(WeComBotService.ALL_KB_SCOPE));
+    }
 }

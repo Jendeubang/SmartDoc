@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 public class WeComBotService {
     private static final Logger log = LoggerFactory.getLogger(WeComBotService.class);
     private static final String MSG_DEDUPE_PREFIX = "wecom:bot:msgid:";
+    static final String ALL_KB_SCOPE = "__ALL__";
 
     private final JdbcTemplate jdbc;
     private final StringRedisTemplate redis;
@@ -192,10 +193,10 @@ public class WeComBotService {
             return out;
         }
         if (intent.type() == WeComIntentRouter.IntentType.INGEST_DOC) {
-            return handleDocIngest(emp, wecomUserId, activeKbId, intent, sendToWeCom, out);
+            return handleDocIngest(emp, wecomUserId, resolveIngestKb(activeKbId, safeChatId), intent, sendToWeCom, out);
         }
         if (intent.type() == WeComIntentRouter.IntentType.INGEST_FAQ) {
-            return handleFaqIngest(emp, wecomUserId, activeKbId, intent, sendToWeCom, out);
+            return handleFaqIngest(emp, wecomUserId, resolveIngestKb(activeKbId, safeChatId), intent, sendToWeCom, out);
         }
         if (intent.type() == WeComIntentRouter.IntentType.FEEDBACK_NEGATIVE
                 || intent.type() == WeComIntentRouter.IntentType.FEEDBACK_POSITIVE) {
@@ -275,7 +276,7 @@ public class WeComBotService {
             if (sendToWeCom) sender.sendMarkdown(List.of(wecomUserId), reply);
             return out;
         }
-        String activeKbId = resolveSessionKb(wecomUserId, safeChatId, kbIdOverride);
+        String activeKbId = resolveIngestKb(resolveSessionKb(wecomUserId, safeChatId, kbIdOverride), safeChatId);
         try {
             if (ingestService == null) throw new IllegalStateException("知识沉淀服务未初始化");
             Map<String, Object> res = ingestService.ingestWeComMedia(emp.userId(), emp.role(), wecomUserId, activeKbId, msgType, mediaId, fileName);
@@ -330,7 +331,8 @@ public class WeComBotService {
                 return out;
             }
             if (ingestService == null) throw new IllegalStateException("知识沉淀服务未初始化");
-            Map<String, Object> res = ingestService.ingestFileBytes(emp.userId(), emp.role(), wecomUserId, activeKbId, fileName, contentType, bytes);
+            String ingestKbId = resolveIngestKb(activeKbId, safeChatId);
+            Map<String, Object> res = ingestService.ingestFileBytes(emp.userId(), emp.role(), wecomUserId, ingestKbId, fileName, contentType, bytes);
             out.putAll(res);
             if (sendToWeCom && res.get("reply") != null) {
                 sender.sendMarkdown(List.of(wecomUserId), String.valueOf(res.get("reply")));
@@ -398,15 +400,20 @@ public class WeComBotService {
         if ("switch_kb".equals(intent.payload())) {
             String targetKb = intent.argument();
             if (targetKb == null || targetKb.isBlank()) {
-                return "请指定知识库 ID，例如：`/kb default`";
+                return "请指定知识库范围，例如：`/kb all`（联合全部有权限知识库）或 `/kb <知识库ID>`";
+            }
+            String trimmedTarget = targetKb.trim();
+            if ("all".equalsIgnoreCase(trimmedTarget) || "全部".equals(trimmedTarget) || ALL_KB_SCOPE.equals(trimmedTarget)) {
+                saveSession(wecomUserId, chatId, null, ALL_KB_SCOPE);
+                return "已切换为：**联合检索您有权限的全部知识库**（严格按您的企业微信部门与成员权限过滤）。";
             }
             try {
                 Map<String, Object> kb = documentClient.runAsUser(emp.userId(), emp.role(),
-                        () -> documentClient.getKnowledgeBase(targetKb));
-                saveSession(wecomUserId, chatId, null, targetKb);
-                return "已切换当前问答知识库为：**" + kb.getOrDefault("name", targetKb) + "**（`" + targetKb + "`）";
+                        () -> documentClient.getKnowledgeBase(trimmedTarget));
+                saveSession(wecomUserId, chatId, null, trimmedTarget);
+                return "已切换当前问答知识库为：**" + kb.getOrDefault("name", trimmedTarget) + "**（`" + trimmedTarget + "`）";
             } catch (Exception e) {
-                return "无法切换到知识库 `" + targetKb + "`：无权访问或知识库不存在。";
+                return "无法切换到知识库 `" + trimmedTarget + "`：无权访问或知识库不存在。";
             }
         }
         return intent.instantReply();
@@ -447,7 +454,7 @@ public class WeComBotService {
                 sb.append("\n- **").append(kb.get("name")).append("**（`").append(kb.get("id"))
                         .append("`，文档 ").append(kb.get("doc_count")).append(" 篇）");
             }
-            sb.append("\n\n<font color=\"comment\">发送 `/kb <知识库ID>` 切换问答与沉淀目标库；发送 `/沉淀`、`/faq` 或转发文件即可入库。</font>");
+            sb.append("\n\n<font color=\"comment\">默认联合检索以上全部有权限知识库；发送 `/kb all` 恢复联合检索，发送 `/kb <知识库ID>` 锁定单库；发送 `/沉淀`、`/faq` 或转发文件即可入库。</font>");
             return sb.toString();
         } catch (Exception e) {
             return "查询知识库列表失败：" + e.getMessage();
@@ -488,8 +495,41 @@ public class WeComBotService {
                     (rs, n) -> rs.getString("knowledge_base_id"), wecomUserId, chatId);
             if (!rows.isEmpty() && rows.get(0) != null && !rows.get(0).isBlank()) return rows.get(0);
         } catch (Exception ignored) { }
+        return ALL_KB_SCOPE;
+    }
+
+    private String resolveIngestKb(String activeKbId, String chatId) {
+        if (activeKbId != null && !activeKbId.isBlank()
+                && !ALL_KB_SCOPE.equals(activeKbId) && !"default".equals(activeKbId)) {
+            return activeKbId.trim();
+        }
+        if (chatId != null && !chatId.isBlank() && !"direct".equalsIgnoreCase(chatId)) {
+            try {
+                List<String> rows = jdbc.query(
+                        "SELECT target_kb_id FROM chat_capture_policy WHERE chat_id=? LIMIT 1",
+                        (rs, n) -> rs.getString("target_kb_id"), chatId.trim());
+                if (!rows.isEmpty()) {
+                    String mapped = str(rows.get(0));
+                    if (!mapped.isEmpty() && !"default".equals(mapped) && !ALL_KB_SCOPE.equals(mapped)) {
+                        return mapped;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
         Map<String, Object> cfg = sender.loadWeComConfig();
-        return strOr(cfg.get("default_kb_id"), "default");
+        String configured = str(cfg == null ? null : cfg.get("default_kb_id"));
+        if (!configured.isEmpty() && !"default".equals(configured) && !ALL_KB_SCOPE.equals(configured)) {
+            return configured;
+        }
+        try {
+            List<String> fallback = jdbc.query(
+                    "SELECT id FROM knowledge_base WHERE deleted = 0 ORDER BY CASE WHEN visibility='ORGANIZATION' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
+                    (rs, n) -> rs.getString("id"));
+            if (!fallback.isEmpty() && fallback.get(0) != null && !fallback.get(0).isBlank()) {
+                return fallback.get(0);
+            }
+        } catch (Exception ignored) { }
+        return "default";
     }
 
     private String loadSessionConversation(String wecomUserId, String chatId) {
