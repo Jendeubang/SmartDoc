@@ -471,7 +471,7 @@ public class WeComBotService {
     private String formatMarkdownReply(Map<String, Object> payload) {
         String answer = String.valueOf(payload.getOrDefault("answer", "")).trim();
         // 企微端不展示参考资料列表，同时清理悬空的行内 [1] 编号，让回答更自然直观
-        return answer.replaceAll("\\s*\\[\\d+\\]", "").trim();
+        return answer.replaceAll("[ \\t]*\\[\\d+\\]", "").trim();
     }
 
     private LocalEmployee resolveLocalEmployee(String wecomUserId) {
