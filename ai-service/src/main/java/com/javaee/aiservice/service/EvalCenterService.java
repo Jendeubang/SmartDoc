@@ -1,6 +1,7 @@
 package com.javaee.aiservice.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.javaee.aiservice.rag.ChineseTextTokenizer;
 import com.javaee.aiservice.rag.DocumentSegmenter;
 import com.javaee.aiservice.rag.KnowledgeBase;
 import com.javaee.common.exception.BusinessException;
@@ -22,6 +23,14 @@ import java.util.*;
 @Service
 public class EvalCenterService {
     private static final double REFUSAL_SCORE_THRESHOLD = 0.45;
+    private static final double HYBRID_REFUSAL_LOW_FLOOR = 0.72;
+    private static final double HYBRID_REFUSAL_HIGH_CEILING = 0.86;
+    private static final double HYBRID_TERM_COVERAGE_FLOOR = 0.40;
+    private static final Set<String> REFUSAL_STOP_TOKENS = Set.of(
+            "公司", "员工", "什么", "多少", "如何", "怎么", "请问", "是否", "哪些", "哪里",
+            "需要", "可以", "能否", "邦邦", "技术", "有限", "有限公司", "制度", "规定",
+            "标准", "流程", "管理", "要求", "一下", "这个", "那个", "分别", "以及", "现在"
+    );
     private final JdbcTemplate jdbc;
     private final KnowledgeBase knowledgeBase;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -199,6 +208,7 @@ public class EvalCenterService {
             List<Map<String, Object>> hits = new ArrayList<>();
             for (Map<String, Object> h : rawHits) {
                 String docId = extractDocId(h);
+                if (!docId.isEmpty() && !docTitles.isEmpty() && !docTitles.containsKey(docId)) continue;
                 if (allowedDocIds != null && !docId.isEmpty() && !allowedDocIds.contains(docId)) continue;
                 hits.add(h);
             }
@@ -221,7 +231,7 @@ public class EvalCenterService {
             boolean passed;
             if (expectRefusal) {
                 refusalTotal++;
-                boolean refusedOk = hits.isEmpty() || topScore < REFUSAL_SCORE_THRESHOLD;
+                boolean refusedOk = isRefusedForEval(normMode, q, hits, topScore, lowerCombined);
                 if (refusedOk) refusalPassed++;
                 docHit = refusedOk;
                 kwRate = refusedOk ? 100.0 : 0.0;
@@ -337,6 +347,34 @@ public class EvalCenterService {
             m.put("createdAt", rs.getTimestamp("created_at"));
             return m;
         }, args);
+    }
+
+    /**
+     * Calibrated refusal evaluation gate:
+     * - lexical: top BM25 score below REFUSAL_SCORE_THRESHOLD (0.45)
+     * - hybrid:  handles Chinese dense-embedding cosine plateau (0.70~0.85) by combining
+     *            similarity floor with distinctive query-term coverage against retrieved text.
+     */
+    static boolean isRefusedForEval(String mode, String query, List<Map<String, Object>> hits,
+                                    double topScore, String lowerCombined) {
+        if (hits == null || hits.isEmpty()) return true;
+        if ("lexical".equalsIgnoreCase(mode)) {
+            return topScore < REFUSAL_SCORE_THRESHOLD;
+        }
+        if (topScore < HYBRID_REFUSAL_LOW_FLOOR) return true;
+        if (topScore >= HYBRID_REFUSAL_HIGH_CEILING) return false;
+
+        Set<String> distinctive = new LinkedHashSet<>();
+        for (String tok : ChineseTextTokenizer.tokenize(query == null ? "" : query)) {
+            String t = tok == null ? "" : tok.trim().toLowerCase(Locale.ROOT);
+            if (t.length() < 2 || REFUSAL_STOP_TOKENS.contains(t)) continue;
+            distinctive.add(t);
+        }
+        if (distinctive.isEmpty()) return topScore < HYBRID_REFUSAL_LOW_FLOOR;
+        String haystack = lowerCombined == null ? "" : lowerCombined.toLowerCase(Locale.ROOT);
+        long matched = distinctive.stream().filter(haystack::contains).count();
+        double coverage = (double) matched / distinctive.size();
+        return coverage < HYBRID_TERM_COVERAGE_FLOOR;
     }
 
     private List<Map<String, Object>> retrieveForEval(String query, int topK, String mode, List<String> kbIds) {

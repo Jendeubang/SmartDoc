@@ -152,7 +152,7 @@
                 :autosize="{ minRows: isDocked ? 2 : 3, maxRows: 6 }"
                 resize="none"
                 maxlength="8000"
-                placeholder="输入问题向知识库提问（支持多轮上下文追问、空间全库联合检索与 @指定文档）..."
+                placeholder="输入问题向知识库提问（支持多轮上下文追问、全库联合检索与 @指定文档）..."
                 @keydown="onComposerKeydown"
               />
               <div class="composer-toolbar">
@@ -191,7 +191,7 @@
                     </div>
                   </el-popover>
                   <el-select v-if="chatMode === 'kb'" v-model="selectedKbId" placeholder="选择知识库" :loading="loadingKbs" class="kb-select" @change="onKbChanged">
-                    <el-option v-if="kbs.length > 1" label="🌐 当前空间全部知识库" value="__ALL__" />
+                    <el-option v-if="kbs.length > 1" label="联合全部知识库" value="__ALL__" />
                     <el-option v-for="kb in kbs" :key="kb.id" :label="kb.name" :value="kb.id" />
                   </el-select>
                   <el-popover v-if="chatMode === 'kb'" placement="top-start" :width="300" trigger="click" @show="loadScopeDocs">
@@ -230,7 +230,7 @@
                     :title="isSensitiveScope ? '涉密/机密知识库已强制禁止联网搜索，保障零出域' : '开启后将补充公开网络参考信息'"
                     @click="webSearchEnabled = !webSearchEnabled"
                   >
-                    {{ isSensitiveScope ? '🔒 涉密禁联网' : (webSearchEnabled ? '🌐 联网已开' : '🌐 联网搜索') }}
+                    {{ isSensitiveScope ? '涉密禁联网' : (webSearchEnabled ? '联网已开' : '联网搜索') }}
                   </button>
                 </div>
                 <div class="composer-right">
