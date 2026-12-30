@@ -214,9 +214,13 @@ public class FaqLibraryService {
             List<String> similar = fromJsonList(row.get("similar_questions_json"));
             List<String> negative = fromJsonList(row.get("negative_questions_json"));
 
-            double bestPos = questionSimilarity(cleanQuery, normalizeQuestion(stdQ));
+            double bestPos = 0.0;
             String matchedText = stdQ;
+            if (!hasExtraUnmatchedSubQuestion(query, stdQ)) {
+                bestPos = questionSimilarity(cleanQuery, normalizeQuestion(stdQ));
+            }
             for (String sq : similar) {
+                if (hasExtraUnmatchedSubQuestion(query, sq)) continue;
                 double s = questionSimilarity(cleanQuery, normalizeQuestion(sq));
                 if (s > bestPos) {
                     bestPos = s;
@@ -246,6 +250,52 @@ public class FaqLibraryService {
             }
         }
         return best;
+    }
+
+    /**
+     * Guard against short-circuiting compound multi-question prompts to a single static FAQ
+     * (e.g. "请假超过1天要谁审批？紧急加班最晚多久补单？1+1等于几").
+     */
+    static boolean hasExtraUnmatchedSubQuestion(String rawQuery, String rawCandidate) {
+        if (rawQuery == null || rawCandidate == null) return false;
+        List<String> queryClauses = splitSubQuestions(rawQuery);
+        List<String> candidateClauses = splitSubQuestions(rawCandidate);
+        String normQuery = normalizeQuestion(rawQuery);
+        String normCandidate = normalizeQuestion(rawCandidate);
+        if (normQuery.isEmpty() || normCandidate.isEmpty()) return false;
+
+        if (queryClauses.size() > candidateClauses.size()) {
+            for (String clause : queryClauses) {
+                String nc = stripPoliteFiller(normalizeQuestion(clause));
+                if (nc.length() < 2) continue;
+                if (!normCandidate.contains(nc) && questionSimilarity(nc, normCandidate) < 0.55) {
+                    return true;
+                }
+            }
+        }
+
+        if (normQuery.contains(normCandidate)) {
+            String remainder = stripPoliteFiller(normQuery.replace(normCandidate, ""));
+            if (remainder.length() >= 3) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> splitSubQuestions(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        List<String> parts = new ArrayList<>();
+        for (String p : raw.split("[？?。；;\\r\\n]+")) {
+            String t = p.trim();
+            if (!t.isEmpty()) parts.add(t);
+        }
+        return parts;
+    }
+
+    private static String stripPoliteFiller(String text) {
+        if (text == null) return "";
+        return text.replaceAll("(请问|麻烦|问一下|问下|一下|告诉我|帮我查下|帮我查|查下|看看|谢谢|呢|吗|呀|啊|吧|哦|哈)", "").trim();
     }
 
     static double questionSimilarity(String a, String b) {
