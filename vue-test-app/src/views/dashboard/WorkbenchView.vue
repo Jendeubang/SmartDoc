@@ -168,14 +168,14 @@
                     <div class="mode-menu">
                       <button type="button" class="mode-menu-item" :class="{ active: chatMode === 'kb' }" @click="selectChatMode('kb')">
                         <div>
-                          <strong>📚 知识库问答</strong>
+                          <strong>知识库问答</strong>
                           <small>优先依据公司制度与文档作答并附出处</small>
                         </div>
                         <el-icon v-if="chatMode === 'kb'"><Check /></el-icon>
                       </button>
                       <button type="button" class="mode-menu-item" :class="{ active: chatMode === 'general' }" @click="selectChatMode('general')">
                         <div>
-                          <strong>💬 通用办公助手</strong>
+                          <strong>通用办公助手</strong>
                           <small>起草通知、写周报、润色总结与自由对话</small>
                         </div>
                         <el-icon v-if="chatMode === 'general'"><Check /></el-icon>
@@ -183,7 +183,7 @@
                       <div class="mode-menu-divider"></div>
                       <button type="button" class="mode-menu-item" @click="goManageCurrentKb">
                         <div>
-                          <strong>📂 管理当前知识库</strong>
+                          <strong>管理当前知识库</strong>
                           <small>查看文档、重建索引或维护 FAQ</small>
                         </div>
                         <el-icon><ArrowRight /></el-icon>
